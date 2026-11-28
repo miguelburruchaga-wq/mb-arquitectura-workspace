@@ -511,7 +511,53 @@ export default function ProyectosClient({
           <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
         </button>
       </div>
+{/* 4 TARJETAS KPI DE PROYECTOS */}
+      {(() => {
+        let enObra = 0;
+        let disenoLicitacion = 0;
+        let finalizados = 0;
+        let enPausa = 0;
 
+        for (const p of proyectos) {
+          const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
+          const est = String(p.estado || '').toLowerCase();
+          if (etapaNorm === 'Entrega Final' || est === 'finalizado') {
+            finalizados++;
+          } else if (est === 'pausado' || est.includes('pausa')) {
+            enPausa++;
+          } else if (
+            etapaNorm === 'Dirección y Ejecución de Obra' ||
+            est.includes('obra')
+          ) {
+            enObra++;
+          } else {
+            disenoLicitacion++;
+          }
+        }
+
+        return (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6">
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+              <div className="text-xs text-gray-400 font-medium">En obra</div>
+              <div className="text-2xl font-extrabold text-emerald-400 mt-1.5">{enObra}</div>
+            </div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+              <div className="text-xs text-gray-400 font-medium">Diseño y licitación</div>
+              <div className="text-2xl font-extrabold text-[#D4EE36] mt-1.5">
+                {disenoLicitacion}
+              </div>
+            </div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+              <div className="text-xs text-gray-400 font-medium">Finalizados</div>
+              <div className="text-2xl font-extrabold text-[#EAB308] mt-1.5">{finalizados}</div>
+            </div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+              <div className="text-xs text-gray-400 font-medium">En pausa</div>
+              <div className="text-2xl font-extrabold text-white mt-1.5">{enPausa}</div>
+            </div>
+          </div>
+        );
+      })()}
       {/* BARRA DE VISTAS */}
       <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
         <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex flex-wrap gap-1">

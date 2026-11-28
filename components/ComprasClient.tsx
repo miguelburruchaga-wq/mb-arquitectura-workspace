@@ -55,8 +55,23 @@ const NOMBRES_MESES: Record<string, string> = {
   '12': 'Diciembre',
 };
 
+const ESTADOS_COMPRA = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago'];
+
 const COLUMNAS_COMPRAS_LIVIANAS =
   'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, created_at';
+
+function obtenerEstiloEstadoCompra(estado: string): string {
+  switch (estado) {
+    case 'Entregado':
+      return 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300';
+    case 'En tránsito':
+      return 'bg-sky-950/70 border-sky-700/50 text-sky-300';
+    case 'Pendiente de pago':
+      return 'bg-rose-950/70 border-rose-800/60 text-rose-300';
+    default:
+      return 'bg-amber-950/60 border-amber-700/50 text-[#EAB308]';
+  }
+}
 
 export default function ComprasClient({
   comprasIniciales = [],
@@ -97,7 +112,6 @@ export default function ComprasClient({
 
   useEffect(() => {
     setMontado(true);
-    // Solo consultar en cliente si el servidor no entregó registros
     if (!comprasIniciales || comprasIniciales.length === 0) {
       recargarSoloComprasLivianas();
     }
@@ -120,7 +134,35 @@ export default function ComprasClient({
     setTimeout(() => setToast(null), 3200);
   };
 
-  // Cargar archivo_url bajo demanda (solo al abrir PDF o editar una compra)
+  const cambiarEstadoCompraRapido = async (
+    e: React.ChangeEvent<HTMLSelectElement>,
+    item: any
+  ) => {
+    e.stopPropagation();
+    const nuevoEstado = e.target.value;
+    const estadoAnterior = item.estado;
+
+    setCompras((prev) =>
+      prev.map((c) => (c.id === item.id ? { ...c, estado: nuevoEstado } : c))
+    );
+
+    const { error } = await supabase
+      .from('compras')
+      .update({ estado: nuevoEstado })
+      .eq('id', item.id);
+
+    if (error) {
+      setCompras((prev) =>
+        prev.map((c) => (c.id === item.id ? { ...c, estado: estadoAnterior } : c))
+      );
+      alert('Error al actualizar estado: ' + error.message);
+      return;
+    }
+
+    mostrarToast(`Estado actualizado a ${nuevoEstado}`);
+    router.refresh();
+  };
+
   const abrirPdfBajoDemanda = async (e: React.MouseEvent, item: any) => {
     e.stopPropagation();
     if (item.archivo_url) {
@@ -520,10 +562,24 @@ export default function ComprasClient({
                           })}
                         </td>
 
-                        <td className="py-3.5 px-3">
-                          <span className="px-2.5 py-1 rounded-full bg-gray-800 text-gray-200 font-semibold text-[11px]">
-                            {c.estado}
-                          </span>
+                        <td
+                          className="py-3.5 px-3"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <select
+                            value={c.estado || 'Encargado'}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => cambiarEstadoCompraRapido(e, c)}
+                            className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
+                              c.estado || 'Encargado'
+                            )}`}
+                          >
+                            {ESTADOS_COMPRA.map((est) => (
+                              <option key={est} value={est} className="bg-[#181818] text-white">
+                                {est}
+                              </option>
+                            ))}
+                          </select>
                         </td>
 
                         <td className="py-3.5 px-3 text-right">
@@ -838,10 +894,24 @@ export default function ComprasClient({
                             })}
                           </td>
 
-                          <td className="py-3.5 px-3">
-                            <span className="px-3 py-1 rounded-full bg-[#1C2434] text-gray-200 font-semibold text-[11px]">
-                              {c.estado}
-                            </span>
+                          <td
+                            className="py-3.5 px-3"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <select
+                              value={c.estado || 'Encargado'}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => cambiarEstadoCompraRapido(e, c)}
+                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
+                                c.estado || 'Encargado'
+                              )}`}
+                            >
+                              {ESTADOS_COMPRA.map((est) => (
+                                <option key={est} value={est} className="bg-[#181818] text-white">
+                                  {est}
+                                </option>
+                              ))}
+                            </select>
                           </td>
 
                           <td className="py-3.5 px-3 text-right">

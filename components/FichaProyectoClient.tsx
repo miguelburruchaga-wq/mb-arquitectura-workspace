@@ -38,6 +38,7 @@ import {
   Tag,
   Camera,
   RefreshCw,
+  Loader2,
 } from 'lucide-react';
 
 const ETAPAS_PROYECTO = [
@@ -49,6 +50,21 @@ const ETAPAS_PROYECTO = [
   'Dirección y Ejecución de Obra',
   'Entrega Final',
 ];
+
+const ESTADOS_COMPRA = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago'];
+
+function obtenerEstiloEstadoCompra(estado: string): string {
+  switch (estado) {
+    case 'Entregado':
+      return 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300';
+    case 'En tránsito':
+      return 'bg-sky-950/70 border-sky-700/50 text-sky-300';
+    case 'Pendiente de pago':
+      return 'bg-rose-950/70 border-rose-800/60 text-rose-300';
+    default:
+      return 'bg-amber-950/60 border-amber-700/50 text-[#EAB308]';
+  }
+}
 
 function normalizarEtapaProyecto(rawEtapa?: string | null): string {
   const val = String(rawEtapa || '').trim();
@@ -146,6 +162,7 @@ export default function FichaProyectoClient({
   >('avance_vs_cobrado');
 
   const [visorArchivo, setVisorArchivo] = useState<{ url: string; titulo: string } | null>(null);
+  const [cargandoPdfId, setCargandoPdfId] = useState<string | number | null>(null);
   const [modalReporteCliente, setModalReporteCliente] = useState(false);
 
   const [filtroEtiquetaFoto, setFiltroEtiquetaFoto] = useState<
@@ -353,6 +370,108 @@ export default function FichaProyectoClient({
   const abrirVisorIntegrado = (url: string, titulo = 'Vista previa') => {
     if (!url) return;
     setVisorArchivo({ url, titulo });
+  };
+
+  const abrirPdfCompraBajoDemanda = async (e: React.MouseEvent, c: any) => {
+    e.stopPropagation();
+    if (c.archivo_url) {
+      abrirVisorIntegrado(
+        c.archivo_url,
+        `${c.proveedor || 'Factura'} · ${c.nro_orden || c.concepto}`
+      );
+      return;
+    }
+
+    setCargandoPdfId(c.id);
+    try {
+      const { data } = await supabase
+        .from('compras')
+        .select('archivo_url')
+        .eq('id', c.id)
+        .maybeSingle();
+
+      if (data?.archivo_url) {
+        setComprasLocales((prev) =>
+          prev.map((item) =>
+            item.id === c.id ? { ...item, archivo_url: data.archivo_url } : item
+          )
+        );
+        abrirVisorIntegrado(
+          data.archivo_url,
+          `${c.proveedor || 'Factura'} · ${c.nro_orden || c.concepto}`
+        );
+      } else {
+        mostrarToast('Esta compra no tiene archivo PDF adjunto');
+      }
+    } finally {
+      setCargandoPdfId(null);
+    }
+  };
+
+  const abrirPdfMovimientoBajoDemanda = async (e: React.MouseEvent, m: any) => {
+    e.stopPropagation();
+    if (m.archivo_url) {
+      abrirVisorIntegrado(m.archivo_url, m.concepto || m.comprobante || 'Comprobante');
+      return;
+    }
+
+    setCargandoPdfId(m.id);
+    try {
+      if (m.es_desde_compra && m.compra_origen_id) {
+        const { data } = await supabase
+          .from('compras')
+          .select('archivo_url')
+          .eq('id', m.compra_origen_id)
+          .maybeSingle();
+
+        if (data?.archivo_url) {
+          setMovimientosLocales((prev) =>
+            prev.map((item) =>
+              item.id === m.id ? { ...item, archivo_url: data.archivo_url } : item
+            )
+          );
+          abrirVisorIntegrado(data.archivo_url, m.concepto || m.comprobante || 'Comprobante');
+        } else {
+          mostrarToast('Este comprobante no tiene archivo PDF adjunto');
+        }
+      } else {
+        const { data } = await supabase
+          .from('movimientos')
+          .select('archivo_url')
+          .eq('id', m.id)
+          .maybeSingle();
+
+        if (data?.archivo_url) {
+          setMovimientosLocales((prev) =>
+            prev.map((item) =>
+              item.id === m.id ? { ...item, archivo_url: data.archivo_url } : item
+            )
+          );
+          abrirVisorIntegrado(data.archivo_url, m.concepto || m.comprobante || 'Comprobante');
+        } else {
+          mostrarToast('Este movimiento no tiene archivo PDF adjunto');
+        }
+      }
+    } finally {
+      setCargandoPdfId(null);
+    }
+  };
+
+  const abrirEdicionCompraObra = async (c: any) => {
+    setCompraEditando(c);
+    setModalCompra(true);
+    if (!c.archivo_url && c.id) {
+      const { data } = await supabase
+        .from('compras')
+        .select('archivo_url')
+        .eq('id', c.id)
+        .maybeSingle();
+      if (data?.archivo_url) {
+        setCompraEditando((prev: any) =>
+          prev && prev.id === c.id ? { ...prev, archivo_url: data.archivo_url } : prev
+        );
+      }
+    }
   };
 
   const enviarProyectoAPapelera = async () => {
@@ -602,6 +721,11 @@ export default function FichaProyectoClient({
         .from('compras')
         .update({ estado: estadoCompra })
         .eq('id', mov.compra_origen_id);
+      setComprasLocales((prev) =>
+        prev.map((c) =>
+          String(c.id) === String(mov.compra_origen_id) ? { ...c, estado: estadoCompra } : c
+        )
+      );
     } else {
       await supabase.from('movimientos').update({ estado: nuevoEstado }).eq('id', mov.id);
     }
@@ -609,6 +733,45 @@ export default function FichaProyectoClient({
       prev.map((m) => (m.id === mov.id ? { ...m, estado: nuevoEstado } : m))
     );
     mostrarToast(`Movimiento marcado como ${nuevoEstado}`);
+    router.refresh();
+  };
+
+  const cambiarEstadoCompraObraRapido = async (
+    e: React.ChangeEvent<HTMLSelectElement>,
+    c: any
+  ) => {
+    e.stopPropagation();
+    const nuevoEstado = e.target.value;
+    const estadoAnterior = c.estado;
+
+    setComprasLocales((prev) =>
+      prev.map((item) => (item.id === c.id ? { ...item, estado: nuevoEstado } : item))
+    );
+
+    const estadoMovVinculado =
+      nuevoEstado === 'Pendiente de pago' ? 'Resta abonar' : 'Abonado';
+    setMovimientosLocales((prev) =>
+      prev.map((m) =>
+        m.es_desde_compra && String(m.compra_origen_id) === String(c.id)
+          ? { ...m, estado: estadoMovVinculado }
+          : m
+      )
+    );
+
+    const { error } = await supabase
+      .from('compras')
+      .update({ estado: nuevoEstado })
+      .eq('id', c.id);
+
+    if (error) {
+      setComprasLocales((prev) =>
+        prev.map((item) => (item.id === c.id ? { ...item, estado: estadoAnterior } : item))
+      );
+      alert('Error al actualizar estado: ' + error.message);
+      return;
+    }
+
+    mostrarToast(`Estado actualizado a ${nuevoEstado}`);
     router.refresh();
   };
 
@@ -2017,8 +2180,7 @@ export default function FichaProyectoClient({
                             (c) => String(c.id) === String(m.compra_origen_id)
                           );
                           if (compOriginal) {
-                            setCompraEditando(compOriginal);
-                            setModalCompra(true);
+                            abrirEdicionCompraObra(compOriginal);
                             return;
                           }
                         }
@@ -2040,21 +2202,18 @@ export default function FichaProyectoClient({
                               {m.tipo_comprobante}
                             </span>
                           )}
-                          {m.archivo_url && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                abrirVisorIntegrado(
-                                  m.archivo_url,
-                                  m.concepto || m.comprobante || 'Comprobante'
-                                );
-                              }}
-                              className="bg-amber-950/70 border border-amber-700/60 text-[#EAB308] hover:bg-amber-900/50 px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <FileText className="w-3 h-3" /> Ver PDF
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => abrirPdfMovimientoBajoDemanda(e, m)}
+                            className="bg-amber-950/70 border border-amber-700/60 text-[#EAB308] hover:bg-amber-900/50 px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {cargandoPdfId === m.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <FileText className="w-3 h-3" />
+                            )}
+                            Ver PDF
+                          </button>
                         </div>
                         <div className="text-xs text-gray-400 flex flex-wrap items-center gap-1.5">
                           <span>{m.categoria || 'Movimiento'}</span>
@@ -2125,7 +2284,7 @@ export default function FichaProyectoClient({
         </>
       )}
 
-      {/* PESTAÑA: COMPRAS Y DESGLOSE POR PROVEEDOR (CON LA MONEDA DEL PROYECTO) */}
+      {/* PESTAÑA: COMPRAS Y DESGLOSE POR PROVEEDOR (CON CAMBIO DIRECTO DE ESTADO Y PDF BAJO DEMANDA) */}
       {pestanaActiva === 'compras' &&
         (() => {
           const gruposProv = Object.values(
@@ -2257,10 +2416,7 @@ export default function FichaProyectoClient({
                             return (
                               <tr
                                 key={c.id}
-                                onClick={() => {
-                                  setCompraEditando(c);
-                                  setModalCompra(true);
-                                }}
+                                onClick={() => abrirEdicionCompraObra(c)}
                                 className="hover:bg-white/5 cursor-pointer"
                               >
                                 <td className="py-2.5 px-3">
@@ -2298,34 +2454,52 @@ export default function FichaProyectoClient({
                                     maximumFractionDigits: 2,
                                   })}
                                 </td>
-                                <td className="py-2.5 px-3">
-                                  <span className="px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-200 font-semibold text-[11px]">
-                                    {c.estado}
-                                  </span>
+                                <td
+                                  className="py-2.5 px-3"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <select
+                                    value={c.estado || 'Encargado'}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={(e) => cambiarEstadoCompraObraRapido(e, c)}
+                                    className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
+                                      c.estado || 'Encargado'
+                                    )}`}
+                                  >
+                                    {ESTADOS_COMPRA.map((est) => (
+                                      <option
+                                        key={est}
+                                        value={est}
+                                        className="bg-[#181818] text-white"
+                                      >
+                                        {est}
+                                      </option>
+                                    ))}
+                                  </select>
                                 </td>
                                 <td className="py-2.5 px-3 text-right">
                                   <div className="inline-flex items-center gap-2">
-                                    {c.archivo_url && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          abrirVisorIntegrado(
-                                            c.archivo_url,
-                                            `${c.proveedor || 'Factura'} · ${
-                                              c.nro_orden || c.concepto
-                                            }`
-                                          );
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                                      >
-                                        <FileText className="w-3.5 h-3.5" /> PDF
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => abrirPdfCompraBajoDemanda(e, c)}
+                                      className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      {cargandoPdfId === c.id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <FileText className="w-3.5 h-3.5" />
+                                      )}
+                                      PDF
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={async (e) => {
                                         e.stopPropagation();
+                                        const { data: fullRow } = await supabase
+                                          .from('compras')
+                                          .select('*')
+                                          .eq('id', c.id)
+                                          .maybeSingle();
                                         await moverAPapelera({
                                           tabla: 'compras',
                                           modulo: 'Compras y Pedidos',
@@ -2333,7 +2507,7 @@ export default function FichaProyectoClient({
                                             c.concepto || ''
                                           }`,
                                           subtitulo: c.nro_orden || '',
-                                          registro: c,
+                                          registro: fullRow || c,
                                         });
                                         setComprasLocales((prev) =>
                                           prev.filter((item) => item.id !== c.id)
@@ -2382,10 +2556,7 @@ export default function FichaProyectoClient({
                           return (
                             <tr
                               key={c.id}
-                              onClick={() => {
-                                setCompraEditando(c);
-                                setModalCompra(true);
-                              }}
+                              onClick={() => abrirEdicionCompraObra(c)}
                               className="hover:bg-white/5 transition-colors cursor-pointer"
                             >
                               <td className="py-3 px-3 text-xs">
@@ -2421,34 +2592,52 @@ export default function FichaProyectoClient({
                                   maximumFractionDigits: 2,
                                 })}
                               </td>
-                              <td className="py-3 px-3 text-xs">
-                                <span className="px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-200 font-semibold text-[11px]">
-                                  {c.estado}
-                                </span>
+                              <td
+                                className="py-3 px-3 text-xs"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <select
+                                  value={c.estado || 'Encargado'}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onChange={(e) => cambiarEstadoCompraObraRapido(e, c)}
+                                  className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
+                                    c.estado || 'Encargado'
+                                  )}`}
+                                >
+                                  {ESTADOS_COMPRA.map((est) => (
+                                    <option
+                                      key={est}
+                                      value={est}
+                                      className="bg-[#181818] text-white"
+                                    >
+                                      {est}
+                                    </option>
+                                  ))}
+                                </select>
                               </td>
                               <td className="py-3 px-3 text-right text-xs">
                                 <div className="inline-flex items-center gap-2">
-                                  {c.archivo_url && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        abrirVisorIntegrado(
-                                          c.archivo_url,
-                                          `${c.proveedor || 'Factura'} · ${
-                                            c.nro_orden || c.concepto
-                                          }`
-                                        );
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-semibold inline-flex items-center gap-1 cursor-pointer"
-                                    >
-                                      <FileText className="w-3.5 h-3.5" /> PDF
-                                    </button>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => abrirPdfCompraBajoDemanda(e, c)}
+                                    className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    {cargandoPdfId === c.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <FileText className="w-3.5 h-3.5" />
+                                    )}
+                                    PDF
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={async (e) => {
                                       e.stopPropagation();
+                                      const { data: fullRow } = await supabase
+                                        .from('compras')
+                                        .select('*')
+                                        .eq('id', c.id)
+                                        .maybeSingle();
                                       await moverAPapelera({
                                         tabla: 'compras',
                                         modulo: 'Compras y Pedidos',
@@ -2456,7 +2645,7 @@ export default function FichaProyectoClient({
                                           c.concepto || ''
                                         }`,
                                         subtitulo: c.nro_orden || '',
-                                        registro: c,
+                                        registro: fullRow || c,
                                       });
                                       setComprasLocales((prev) =>
                                         prev.filter((item) => item.id !== c.id)

@@ -7,6 +7,7 @@ import { supabase } from '@/lib/supabase';
 import { moverAPapelera } from '@/lib/papelera';
 import { extraerDatosFacturaPdf } from '@/lib/leerFacturaPdf';
 import CurvaInversion from '@/components/CurvaInversion';
+import ModalCompraPedido from '@/components/ModalCompraPedido';
 import {
   Plus,
   Search,
@@ -43,6 +44,15 @@ const CATEGORIAS_EGRESO = [
   'Gastos Administrativos',
 ];
 
+const ESTADOS_MOVIMIENTO = [
+  'Abonado',
+  'Resta abonar',
+  'Cobrado',
+  'Facturado',
+  'Pendiente',
+  'Finalizado',
+];
+
 export default function FinanzasClient({
   movimientosIniciales = [],
   proyectos = [],
@@ -56,6 +66,7 @@ export default function FinanzasClient({
 }) {
   const router = useRouter();
   const [montado, setMontado] = useState(false);
+  const [movimientos, setMovimientos] = useState<any[]>(movimientosIniciales);
 
   const [monedaVista, setMonedaVista] = useState<'USD' | 'ARS'>('USD');
 
@@ -67,6 +78,8 @@ export default function FinanzasClient({
 
   const [modalAbierto, setModalAbierto] = useState(false);
   const [movEditando, setMovEditando] = useState<any | null>(null);
+  const [compraEditandoModal, setCompraEditandoModal] = useState<any | null>(null);
+  const [modalCompraAbierto, setModalCompraAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [subiendoPdf, setSubiendoPdf] = useState(false);
   const [leyendoPdf, setLeyendoPdf] = useState(false);
@@ -99,9 +112,61 @@ export default function FinanzasClient({
     setMontado(true);
   }, []);
 
+  useEffect(() => {
+    setMovimientos(movimientosIniciales);
+  }, [movimientosIniciales]);
+
   const mostrarToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const cambiarEstadoMovimientoDirecto = async (
+    e: React.ChangeEvent<HTMLSelectElement>,
+    m: any
+  ) => {
+    e.stopPropagation();
+    const nuevoEstado = e.target.value;
+    const estadoAnterior = m.estado;
+
+    setMovimientos((prev) =>
+      prev.map((item) => (item.id === m.id ? { ...item, estado: nuevoEstado } : item))
+    );
+
+    if (m.es_desde_compra && m.compra_origen_id) {
+      const estadoCompra =
+        nuevoEstado === 'Resta abonar' || nuevoEstado === 'Pendiente'
+          ? 'Pendiente de pago'
+          : 'Entregado';
+      const { error } = await supabase
+        .from('compras')
+        .update({ estado: estadoCompra })
+        .eq('id', m.compra_origen_id);
+
+      if (error) {
+        setMovimientos((prev) =>
+          prev.map((item) => (item.id === m.id ? { ...item, estado: estadoAnterior } : item))
+        );
+        alert('Error al actualizar estado de compra: ' + error.message);
+        return;
+      }
+    } else {
+      const { error } = await supabase
+        .from('movimientos')
+        .update({ estado: nuevoEstado })
+        .eq('id', m.id);
+
+      if (error) {
+        setMovimientos((prev) =>
+          prev.map((item) => (item.id === m.id ? { ...item, estado: estadoAnterior } : item))
+        );
+        alert('Error al actualizar estado: ' + error.message);
+        return;
+      }
+    }
+
+    mostrarToast(`Estado actualizado a ${nuevoEstado}`);
+    router.refresh();
   };
 
   const obtenerImporteFila = (m: any) => {
@@ -292,7 +357,21 @@ export default function FinanzasClient({
     }
   };
 
-  const abrirModalEditar = (m: any) => {
+  const abrirModalEditar = async (m: any) => {
+    // Si es un movimiento proveniente de una compra, abrir el modal de Compras con sus datos
+    if (m.es_desde_compra && m.compra_origen_id) {
+      const { data: compRow } = await supabase
+        .from('compras')
+        .select('*')
+        .eq('id', m.compra_origen_id)
+        .maybeSingle();
+      if (compRow) {
+        setCompraEditandoModal(compRow);
+        setModalCompraAbierto(true);
+        return;
+      }
+    }
+
     setMovEditando(m);
     const tipoMov = esEgresoFila(m) ? 'Egreso' : 'Ingreso';
     const monMov = (m.moneda || 'USD').toUpperCase() === 'ARS' ? 'ARS' : 'USD';
@@ -454,7 +533,7 @@ export default function FinanzasClient({
     const mesActual = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
     const anioActual = String(hoy.getFullYear());
 
-    return movimientosIniciales.filter((m) => {
+    return movimientos.filter((m) => {
       const monMov = (m.moneda || 'USD').toUpperCase();
       if (monMov !== monedaVista) return false;
 
@@ -487,7 +566,7 @@ export default function FinanzasClient({
 
       return coincideBusq && coincideTipo && coincideEstado && coincidePeriodo;
     });
-  }, [movimientosIniciales, monedaVista, busqueda, filtroTipo, filtroEstado, filtroPeriodo]);
+  }, [movimientos, monedaVista, busqueda, filtroTipo, filtroEstado, filtroPeriodo]);
 
   const { totalCobrado, totalPendiente, totalGastos, pctCobrado, pctPendiente, pctGastos } =
     useMemo(() => {
@@ -562,22 +641,13 @@ export default function FinanzasClient({
 
   const obtenerBadgeEstado = (est: string) => {
     if (esEstadoAbonado(est)) {
-      return {
-        clase: 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400',
-        punto: 'bg-emerald-400',
-      };
+      return 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400';
     }
     const e = String(est || '').toLowerCase();
     if (e.includes('resta') || e.includes('pendiente') || e.includes('facturado')) {
-      return {
-        clase: 'bg-rose-950/70 border-rose-800/60 text-rose-400',
-        punto: 'bg-rose-400',
-      };
+      return 'bg-rose-950/70 border-rose-800/60 text-rose-400';
     }
-    return {
-      clase: 'bg-gray-800 border-gray-700 text-gray-300',
-      punto: 'bg-gray-400',
-    };
+    return 'bg-gray-800 border-gray-700 text-gray-300';
   };
 
   return (
@@ -820,8 +890,9 @@ export default function FinanzasClient({
               </thead>
               <tbody className="divide-y divide-white/10 text-sm">
                 {movimientosFiltrados.map((m) => {
-                  const badge = obtenerBadgeEstado(m.estado);
                   const esEg = esEgresoFila(m);
+                  const estadoActualFila = m.estado || (esEg ? 'Resta abonar' : 'Abonado');
+                  const badgeClase = obtenerBadgeEstado(estadoActualFila);
                   const valorFila = obtenerImporteFila(m);
                   const montoFormateado = `${esEg ? '-' : '+'}${monedaVista} $${valorFila.toLocaleString(
                     'es-AR',
@@ -846,7 +917,8 @@ export default function FinanzasClient({
                           {m.concepto}
                         </div>
                         <div className="text-[11px] text-gray-400 mt-0.5">
-                          {m.categoria || (esEg ? 'Compras y Materiales de Obra' : 'Honorarios Proyecto')}
+                          {m.categoria ||
+                            (esEg ? 'Compras y Materiales de Obra' : 'Honorarios Proyecto')}
                         </div>
                       </td>
 
@@ -854,13 +926,22 @@ export default function FinanzasClient({
                         {m.proyecto || 'General'}
                       </td>
 
-                      <td className="py-4 px-3 text-xs">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${badge.clase}`}
+                      <td
+                        className="py-4 px-3 text-xs"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <select
+                          value={estadoActualFila}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => cambiarEstadoMovimientoDirecto(e, m)}
+                          className={`px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer outline-none transition-colors ${badgeClase}`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full ${badge.punto}`} />
-                          {m.estado || (esEg ? 'Resta abonar' : 'Abonado')}
-                        </span>
+                          {ESTADOS_MOVIMIENTO.map((est) => (
+                            <option key={est} value={est} className="bg-[#181818] text-white">
+                              {est}
+                            </option>
+                          ))}
+                        </select>
                       </td>
 
                       <td
@@ -1268,12 +1349,11 @@ export default function FinanzasClient({
                       onChange={(e) => setEstado(e.target.value)}
                       className="w-full bg-[#121212] border border-gray-700/80 rounded-lg px-3 py-2.5 text-sm text-white"
                     >
-                      <option value="Abonado">Abonado</option>
-                      <option value="Resta abonar">Resta abonar</option>
-                      <option value="Cobrado">Cobrado</option>
-                      <option value="Facturado">Facturado</option>
-                      <option value="Pendiente">Pendiente</option>
-                      <option value="Finalizado">Finalizado</option>
+                      {ESTADOS_MOVIMIENTO.map((est) => (
+                        <option key={est} value={est}>
+                          {est}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1331,6 +1411,22 @@ export default function FinanzasClient({
           </div>,
           document.body
         )}
+
+      {/* MODAL DE COMPRA CUANDO SE TOCA UN MOVIMIENTO ORIGINADO EN COMPRAS */}
+      <ModalCompraPedido
+        abierto={modalCompraAbierto}
+        onClose={() => {
+          setModalCompraAbierto(false);
+          setCompraEditandoModal(null);
+        }}
+        onGuardado={(msg) => {
+          mostrarToast(msg);
+          router.refresh();
+        }}
+        compraEditando={compraEditandoModal}
+        proyectos={proyectos}
+        proveedores={proveedores}
+      />
 
       {toast &&
         montado &&

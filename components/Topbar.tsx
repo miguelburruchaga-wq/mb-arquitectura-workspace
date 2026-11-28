@@ -5,7 +5,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { usePreferencias } from '@/components/PreferenciasProvider';
 import NotificacionesTopbar from '@/components/NotificacionesTopbar';
-import { Search, Sun, Moon, AlarmClock, HelpCircle } from 'lucide-react';
+import InstructivoGuiado from '@/components/InstructivoGuiado';
+import { Search, Sun, Moon, AlarmClock, Menu } from 'lucide-react';
+
+interface UsuarioConectado {
+  key: string;
+  nombre: string;
+  foto_url?: string;
+}
 
 export default function Topbar() {
   const pathname = usePathname();
@@ -14,8 +21,9 @@ export default function Topbar() {
 
   const [busquedaGlobal, setBusquedaGlobal] = useState('');
   const [recordatoriosActivos, setRecordatoriosActivos] = useState(true);
-  const [equipo, setEquipo] = useState<any[]>([]);
+  const [conectadosEnVivo, setConectadosEnVivo] = useState<UsuarioConectado[]>([]);
   const [usuario, setUsuario] = useState<{
+    id?: string | number;
     nombre: string;
     rol_sistema?: string;
     foto_url?: string;
@@ -25,11 +33,24 @@ export default function Topbar() {
   });
 
   useEffect(() => {
+    let usuarioActual: {
+      id?: string | number;
+      nombre: string;
+      rol_sistema?: string;
+      foto_url?: string;
+    } = {
+      nombre: 'Alejandro Fego',
+      rol_sistema: 'Titular',
+    };
+
     try {
       const saved = localStorage.getItem('mb_sesion_usuario');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.nombre) setUsuario(parsed);
+        if (parsed?.nombre) {
+          usuarioActual = parsed;
+          setUsuario(parsed);
+        }
       }
       const savedRec = localStorage.getItem('mb_recordatorios_activos');
       if (savedRec === '0') setRecordatoriosActivos(false);
@@ -37,14 +58,68 @@ export default function Topbar() {
       // Silencioso
     }
 
-    const cargarEquipo = async () => {
-      const { data } = await supabase
-        .from('equipo')
-        .select('id, nombre, foto_url')
-        .order('nombre', { ascending: true });
-      if (data) setEquipo(data);
+    const clavePropia = String(usuarioActual.id || usuarioActual.nombre || 'usuario_activo');
+    setConectadosEnVivo([
+      {
+        key: clavePropia,
+        nombre: usuarioActual.nombre,
+        foto_url: usuarioActual.foto_url,
+      },
+    ]);
+
+    const canalPresencia = supabase.channel('mb_workspace_presencia', {
+      config: {
+        presence: {
+          key: clavePropia,
+        },
+      },
+    });
+
+    const actualizarListaPresencia = () => {
+      const state = canalPresencia.presenceState();
+      const mapaUsuarios = new Map<string, UsuarioConectado>();
+
+      Object.entries(state).forEach(([key, presencias]) => {
+        const lista = Array.isArray(presencias) ? presencias : [];
+        const ultimo: any = lista[lista.length - 1] || {};
+        const nombre = String(ultimo.nombre || key).trim();
+        if (nombre) {
+          mapaUsuarios.set(nombre.toLowerCase(), {
+            key,
+            nombre,
+            foto_url: ultimo.foto_url || undefined,
+          });
+        }
+      });
+
+      if (mapaUsuarios.size === 0) {
+        mapaUsuarios.set(usuarioActual.nombre.toLowerCase(), {
+          key: clavePropia,
+          nombre: usuarioActual.nombre,
+          foto_url: usuarioActual.foto_url,
+        });
+      }
+
+      setConectadosEnVivo(Array.from(mapaUsuarios.values()));
     };
-    cargarEquipo();
+
+    canalPresencia
+      .on('presence', { event: 'sync' }, actualizarListaPresencia)
+      .on('presence', { event: 'join' }, actualizarListaPresencia)
+      .on('presence', { event: 'leave' }, actualizarListaPresencia)
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await canalPresencia.track({
+            nombre: usuarioActual.nombre,
+            foto_url: usuarioActual.foto_url || null,
+            conectado_en: new Date().toISOString(),
+          });
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(canalPresencia);
+    };
   }, []);
 
   if (pathname === '/login') return null;
@@ -62,34 +137,52 @@ export default function Topbar() {
     router.push(`/proyectos?q=${encodeURIComponent(q)}`);
   };
 
-  return (
-    <header className="mx-3 mt-3 mb-1 bg-[#181818] border border-white/10 rounded-full px-4 py-2 flex flex-wrap items-center justify-between gap-3 shadow-xl relative z-40">
-      {/* BUSCADOR GLOBAL */}
-      <form onSubmit={manejarBusqueda} className="relative flex-1 min-w-[220px] max-w-md">
-        <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={busquedaGlobal}
-          onChange={(e) => setBusquedaGlobal(e.target.value)}
-          placeholder={tr('buscarPlaceholder')}
-          className="w-full bg-[#22242A] border border-white/10 focus:border-[#D4EE36]/60 rounded-full pl-9 pr-4 py-1.5 text-xs text-white placeholder-gray-400 outline-none"
-        />
-      </form>
+  const abrirMenuMovil = () => {
+    window.dispatchEvent(new Event('mb_toggle_sidebar_mobile'));
+  };
 
-      {/* CONTROLES DERECHA */}
-      <div className="flex flex-wrap items-center gap-2">
+  return (
+    <header className="sticky top-3 z-40 mx-3 mt-3 mb-1 bg-[#181818]/95 backdrop-blur-md border border-white/10 rounded-full px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-xl">
+      {/* BOTÓN HAMBURGUESA EN PANTALLAS CHICAS + BUSCADOR GLOBAL */}
+      <div className="flex items-center gap-2 flex-1 min-w-0">
+        <button
+          type="button"
+          onClick={abrirMenuMovil}
+          title="Abrir menú"
+          className="lg:hidden w-8 h-8 rounded-full bg-[#25272E] hover:bg-white/10 border border-white/10 flex items-center justify-center text-gray-200 flex-shrink-0 cursor-pointer"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+
+        <form onSubmit={manejarBusqueda} className="relative flex-1 min-w-[120px] max-w-md">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={busquedaGlobal}
+            onChange={(e) => setBusquedaGlobal(e.target.value)}
+            placeholder={tr('buscarPlaceholder')}
+            className="w-full bg-[#22242A] border border-white/10 focus:border-[#D4EE36]/60 rounded-full pl-8 sm:pl-9 pr-3 py-1.5 text-xs text-white placeholder-gray-400 outline-none"
+          />
+        </form>
+      </div>
+
+      {/* CONTROLES DERECHA (COMPACTOS EN VENTANA CHICA) */}
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
         <button
           type="button"
           onClick={() => setModoPantalla(modoPantalla === 'claro' ? 'oscuro' : 'claro')}
-          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full px-3 py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+          title={modoPantalla === 'claro' ? tr('oscuro') : tr('claro')}
+          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full p-2 xl:px-3 xl:py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
         >
           {modoPantalla === 'claro' ? (
             <>
-              <Moon className="w-3.5 h-3.5 text-[#D4EE36]" /> {tr('oscuro')}
+              <Moon className="w-3.5 h-3.5 text-[#D4EE36]" />
+              <span className="hidden xl:inline">{tr('oscuro')}</span>
             </>
           ) : (
             <>
-              <Sun className="w-3.5 h-3.5 text-[#D4EE36]" /> {tr('claro')}
+              <Sun className="w-3.5 h-3.5 text-[#D4EE36]" />
+              <span className="hidden xl:inline">{tr('claro')}</span>
             </>
           )}
         </button>
@@ -97,31 +190,28 @@ export default function Topbar() {
         <button
           type="button"
           onClick={alternarRecordatorios}
-          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full px-3 py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+          title={recordatoriosActivos ? tr('recordatoriosSi') : tr('recordatoriosNo')}
+          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full p-2 xl:px-3 xl:py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
         >
           <AlarmClock className="w-3.5 h-3.5 text-[#D4EE36]" />
-          <span>{recordatoriosActivos ? tr('recordatoriosSi') : tr('recordatoriosNo')}</span>
+          <span className="hidden xl:inline">
+            {recordatoriosActivos ? tr('recordatoriosSi') : tr('recordatoriosNo')}
+          </span>
         </button>
 
-        <span className="bg-[#2B2410] border border-[#EAB308]/50 text-[#EAB308] rounded-full px-3 py-1.5 text-xs font-extrabold">
+        <span className="bg-[#2B2410] border border-[#EAB308]/50 text-[#EAB308] rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold">
           {usuario.rol_sistema || tr('titular')}
         </span>
 
-        {/* NOTIFICACIONES CON AVISOS DEL EQUIPO + SONIDO */}
+        {/* NOTIFICACIONES */}
         <NotificacionesTopbar />
 
-        <button
-          type="button"
-          onClick={() => router.push('/configuracion')}
-          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full px-3 py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
-        >
-          <HelpCircle className="w-3.5 h-3.5 text-gray-400" />
-          <span>{tr('instructivo')}</span>
-        </button>
+        {/* INSTRUCTIVO INTERACTIVO CONTEXTUAL */}
+        <InstructivoGuiado tr={tr} />
 
-        {/* AVATARES EN LÍNEA */}
-        <div className="flex items-center -space-x-1.5 pl-1">
-          {equipo.slice(0, 4).map((m) => {
+        {/* AVATARES EN VIVO */}
+        <div className="flex items-center -space-x-1.5 pl-0.5">
+          {conectadosEnVivo.map((m) => {
             const ini = String(m.nombre || '?')
               .replace(/^Arq\.\s*/i, '')
               .split(' ')
@@ -131,9 +221,9 @@ export default function Topbar() {
               .toUpperCase();
             return (
               <div
-                key={m.id}
-                title={m.nombre}
-                className="relative w-7 h-7 rounded-full border-2 border-[#181818] bg-[#25272E] flex items-center justify-center text-[10px] font-extrabold text-white overflow-hidden"
+                key={m.key}
+                title={`${m.nombre} · En línea`}
+                className="relative w-7 h-7 rounded-full border-2 border-[#181818] bg-[#25272E] flex items-center justify-center text-[10px] font-extrabold text-lime-300 overflow-hidden"
               >
                 {m.foto_url ? (
                   <img src={m.foto_url} alt={m.nombre} className="w-full h-full object-cover" />
