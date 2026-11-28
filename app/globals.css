@@ -479,3 +479,48 @@ html[data-theme="claro"] header .rounded-full.bg-gray-200 {
   color: #111827 !important;
   -webkit-text-fill-color: #111827 !important;
 }
+/* =========================================================================
+   7. OPTIMIZACIÓN MÓVIL GLOBAL PARA TODOS LOS MÓDULOS (< 768px)
+   ========================================================================= */
+@media (max-width: 768px) {
+  html,
+  body {
+    overflow-x: hidden !important;
+    max-width: 100vw !important;
+  }
+
+  main {
+    width: 100% !important;
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
+  }
+
+  /* Reducir paddings de página de p-8 a p-4 en celular */
+  main > div {
+    padding: 1rem !important;
+    padding-bottom: 6.5rem !important;
+  }
+
+  /* Títulos principales proporcionados en pantalla móvil */
+  main h1 {
+    font-size: 1.55rem !important;
+    line-height: 1.2 !important;
+  }
+
+  /* Tablas anchas con scroll horizontal táctil suave */
+  main table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Ocultar barra de scroll visual en carruseles táctiles */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}

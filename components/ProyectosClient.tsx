@@ -20,6 +20,8 @@ import {
   X,
   CheckCircle2,
   RefreshCw,
+  SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 
 export const ETAPAS_OBRA = [
@@ -98,6 +100,8 @@ export default function ProyectosClient({
   const [filtroEstado, setFiltroEstado] = useState('Todos');
   const [filtroEtapa, setFiltroEtapa] = useState('Todas');
   const [filtroResponsable, setFiltroResponsable] = useState('Todos');
+  const [menuPestanasMovil, setMenuPestanasMovil] = useState(false);
+  const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
 
   // Serie Índice CAC desde API CAMARCO
   const [serieCAC, setSerieCAC] = useState<{ periodo: string; etiqueta: string; valor: number }[]>([
@@ -493,9 +497,9 @@ export default function ProyectosClient({
   };
 
   return (
-    <div className="min-h-screen text-white p-8 font-sans">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
       {/* ENCABEZADO */}
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
+      <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Proyectos y Obras</h1>
           <p className="text-xs text-gray-400 mt-1">
@@ -506,12 +510,13 @@ export default function ProyectosClient({
         <button
           type="button"
           onClick={abrirModalNuevo}
-          className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg transition-all"
+          className="hidden md:inline-flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer shadow-lg transition-all"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
         </button>
       </div>
-{/* 4 TARJETAS KPI DE PROYECTOS */}
+
+      {/* 4 TARJETAS KPI */}
       {(() => {
         let enObra = 0;
         let disenoLicitacion = 0;
@@ -521,45 +526,215 @@ export default function ProyectosClient({
         for (const p of proyectos) {
           const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
           const est = String(p.estado || '').toLowerCase();
-          if (etapaNorm === 'Entrega Final' || est === 'finalizado') {
-            finalizados++;
-          } else if (est === 'pausado' || est.includes('pausa')) {
-            enPausa++;
-          } else if (
-            etapaNorm === 'Dirección y Ejecución de Obra' ||
-            est.includes('obra')
-          ) {
-            enObra++;
-          } else {
-            disenoLicitacion++;
-          }
+          if (etapaNorm === 'Entrega Final' || est === 'finalizado') finalizados++;
+          else if (est === 'pausado' || est.includes('pausa')) enPausa++;
+          else if (etapaNorm === 'Dirección y Ejecución de Obra' || est.includes('obra')) enObra++;
+          else disenoLicitacion++;
         }
 
         return (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6">
-            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
-              <div className="text-xs text-gray-400 font-medium">En obra</div>
-              <div className="text-2xl font-extrabold text-emerald-400 mt-1.5">{enObra}</div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
+              <div className="text-xs text-gray-400">En obra</div>
+              <div className="text-2xl font-extrabold text-emerald-400 mt-1">{enObra}</div>
             </div>
-            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
-              <div className="text-xs text-gray-400 font-medium">Diseño y licitación</div>
-              <div className="text-2xl font-extrabold text-[#D4EE36] mt-1.5">
-                {disenoLicitacion}
-              </div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
+              <div className="text-xs text-gray-400">Diseño y licitación</div>
+              <div className="text-2xl font-extrabold text-[#D4EE36] mt-1">{disenoLicitacion}</div>
             </div>
-            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
-              <div className="text-xs text-gray-400 font-medium">Finalizados</div>
-              <div className="text-2xl font-extrabold text-[#EAB308] mt-1.5">{finalizados}</div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
+              <div className="text-xs text-gray-400">Finalizados</div>
+              <div className="text-2xl font-extrabold text-[#EAB308] mt-1">{finalizados}</div>
             </div>
-            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
-              <div className="text-xs text-gray-400 font-medium">En pausa</div>
-              <div className="text-2xl font-extrabold text-white mt-1.5">{enPausa}</div>
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
+              <div className="text-xs text-gray-400">En pausa</div>
+              <div className="text-2xl font-extrabold text-white mt-1">{enPausa}</div>
             </div>
           </div>
         );
       })()}
-      {/* BARRA DE VISTAS */}
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
+
+      {/* VISTA MÓVIL NATIVA (< 768px) */}
+      <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
+        <div className="flex items-center justify-between gap-2 relative">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full bg-[#D4EE36]/15 border border-[#D4EE36]/40 text-[#D4EE36] flex items-center justify-center">
+              <List className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="text-xs font-extrabold text-white">
+                {vista === 'kanban'
+                  ? 'Tablero Kanban'
+                  : vista === 'cronograma'
+                  ? 'Cronograma'
+                  : vista === 'tarjetas'
+                  ? 'Tarjetas'
+                  : 'Lista'}
+              </div>
+              <div className="text-[11px] text-gray-400">
+                Pestaña{' '}
+                {vista === 'lista' ? 1 : vista === 'kanban' ? 2 : vista === 'cronograma' ? 3 : 4}{' '}
+                de 4
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMenuPestanasMovil((prev) => !prev)}
+            className="bg-[#D4EE36] text-black px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            Pestañas <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+
+          {menuPestanasMovil && (
+            <div className="absolute right-0 top-11 w-48 bg-[#121212] border border-white/15 rounded-2xl shadow-2xl py-1.5 z-30">
+              {[
+                { id: 'lista', label: '1. Lista' },
+                { id: 'kanban', label: '2. Tablero Kanban' },
+                { id: 'cronograma', label: '3. Cronograma' },
+                { id: 'tarjetas', label: '4. Tarjetas' },
+              ].map((op) => (
+                <button
+                  key={op.id}
+                  type="button"
+                  onClick={() => {
+                    setVista(op.id as any);
+                    setMenuPestanasMovil(false);
+                  }}
+                  className={`w-full px-4 py-2 text-left text-xs font-bold cursor-pointer ${
+                    vista === op.id ? 'text-[#D4EE36] bg-white/5' : 'text-gray-200'
+                  }`}
+                >
+                  {op.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* BUSCADOR + BOTÓN FILTROS */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar proyecto por código (OBR-2026)..."
+              className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
+            className="bg-[#121212] border border-white/10 px-3 py-2 rounded-xl text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" /> Filtros
+          </button>
+        </div>
+
+        {filtrosMovilAbiertos && (
+          <div className="grid grid-cols-1 gap-2 bg-[#121212] p-3 rounded-xl border border-white/10">
+            <select
+              value={filtroEstado}
+              onChange={(e) => setFiltroEstado(e.target.value)}
+              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+            >
+              <option value="Todos">Estado: Todos</option>
+              <option value="En Curso">En Curso</option>
+              <option value="Pausado">Pausado</option>
+              <option value="Finalizado">Finalizado</option>
+            </select>
+            <select
+              value={filtroEtapa}
+              onChange={(e) => setFiltroEtapa(e.target.value)}
+              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+            >
+              <option value="Todas">Etapa: Todas</option>
+              {ETAPAS_OBRA.map((et) => (
+                <option key={et} value={et}>
+                  {et}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="flex justify-between items-center text-xs">
+          <span className="font-extrabold text-white">
+            Proyectos ({proyectosFiltrados.length})
+          </span>
+          <span className="text-gray-400">
+            {proyectosFiltrados.length}{' '}
+            {proyectosFiltrados.length === 1 ? 'proyecto' : 'proyectos'}
+          </span>
+        </div>
+
+        {/* LISTA DE TARJETAS LIMPIAS EN MÓVIL */}
+        <div className="divide-y divide-white/10">
+          {proyectosFiltrados.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              No hay proyectos con los filtros actuales.
+            </div>
+          ) : (
+            proyectosFiltrados.map((p) => {
+              const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
+              const estadoNorm =
+                etapaNorm === 'Entrega Final'
+                  ? 'Finalizado'
+                  : p.estado === 'Finalizado'
+                  ? 'En Curso'
+                  : p.estado || 'En Curso';
+
+              return (
+                <div key={p.codigo} className="py-3.5 flex items-center justify-between gap-3">
+                  <Link href={`/proyectos/${p.codigo}`} className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-extrabold text-white truncate">{p.nombre}</span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cyan-950/80 border border-cyan-700/50 text-cyan-300 text-[10px] font-bold">
+                        <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                        {estadoNorm}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1 truncate">
+                      {p.codigo} · {p.cliente_nombre || 'Sin cliente'} · {etapaNorm}
+                    </div>
+                  </Link>
+
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <Link
+                      href={`/proyectos/${p.codigo}`}
+                      className="px-3 py-1.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white"
+                    >
+                      Abrir ficha
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => eliminarProyecto(p)}
+                      className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* BOTÓN FLOTANTE + NUEVO PROYECTO ENCIMA DEL DOCK INFERIOR */}
+        <button
+          type="button"
+          onClick={abrirModalNuevo}
+          className="fixed bottom-24 left-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
+        </button>
+      </div>
+
+      {/* BARRA DE VISTAS DESKTOP */}
+      <div className="hidden md:flex flex-wrap justify-between items-center gap-4 mb-5">
         <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex flex-wrap gap-1">
           {[
             { id: 'lista', label: 'Lista', icon: List },
@@ -591,8 +766,8 @@ export default function ProyectosClient({
         </span>
       </div>
 
-      {/* FILTROS */}
-      <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 mb-6 flex flex-wrap items-center gap-3">
+      {/* FILTROS DESKTOP */}
+      <div className="hidden md:flex bg-[#242424] border border-white/10 rounded-2xl p-4 mb-6 flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -642,491 +817,494 @@ export default function ProyectosClient({
         </select>
       </div>
 
-      {/* VISTA 1: TABLERO KANBAN (7 ETAPAS) */}
-      {vista === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
-          {ETAPAS_OBRA.map((etapaCol, idx) => {
-            const itemsCol = proyectosFiltrados.filter(
-              (p) => normalizarEtapaObra(p.etapa_actual || p.etapa) === etapaCol
-            );
-            const m2Totales = itemsCol.reduce((acc, p) => acc + Number(p.superficie || 0), 0);
+      {/* CONTENEDOR VISTAS DESKTOP */}
+      <div className="hidden md:block">
+        {/* VISTA 1: TABLERO KANBAN (7 ETAPAS) */}
+        {vista === 'kanban' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5">
+            {ETAPAS_OBRA.map((etapaCol, idx) => {
+              const itemsCol = proyectosFiltrados.filter(
+                (p) => normalizarEtapaObra(p.etapa_actual || p.etapa) === etapaCol
+              );
+              const m2Totales = itemsCol.reduce((acc, p) => acc + Number(p.superficie || 0), 0);
 
-            return (
-              <div
-                key={etapaCol}
-                className="bg-[#242424] border border-white/10 rounded-2xl p-3 flex flex-col min-h-[420px]"
-              >
-                <div className="mb-3 pb-2.5 border-b border-white/10">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-white">
-                      {etapaCol}
-                    </span>
-                    <span className="bg-gray-800 text-gray-200 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
-                      {itemsCol.length}
-                    </span>
+              return (
+                <div
+                  key={etapaCol}
+                  className="bg-[#242424] border border-white/10 rounded-2xl p-3 flex flex-col min-h-[420px]"
+                >
+                  <div className="mb-3 pb-2.5 border-b border-white/10">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-white">
+                        {etapaCol}
+                      </span>
+                      <span className="bg-gray-800 text-gray-200 px-2 py-0.5 rounded-full text-[10px] font-extrabold">
+                        {itemsCol.length}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-gray-400 mt-1">
+                      <span>
+                        Etapa {idx + 1} de {ETAPAS_OBRA.length}
+                      </span>
+                      <span>{m2Totales} m² totales</span>
+                    </div>
                   </div>
-                  <div className="flex justify-between text-[10px] text-gray-400 mt-1">
-                    <span>
-                      Etapa {idx + 1} de {ETAPAS_OBRA.length}
-                    </span>
-                    <span>{m2Totales} m² totales</span>
-                  </div>
-                </div>
 
-                {itemsCol.length === 0 ? (
-                  <div className="flex-1 border border-dashed border-white/10 rounded-xl flex items-center justify-center text-[11px] text-gray-400 p-4 text-center">
-                    Sin obras en esta etapa
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {itemsCol.map((p) => {
-                      const estadoMostrar =
-                        etapaCol === 'Entrega Final'
-                          ? 'Finalizado'
-                          : p.estado === 'Finalizado'
-                          ? 'En Curso'
-                          : p.estado || 'En Curso';
-                      const mon = String(p.moneda || 'USD').toUpperCase();
+                  {itemsCol.length === 0 ? (
+                    <div className="flex-1 border border-dashed border-white/10 rounded-xl flex items-center justify-center text-[11px] text-gray-400 p-4 text-center">
+                      Sin obras en esta etapa
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {itemsCol.map((p) => {
+                        const estadoMostrar =
+                          etapaCol === 'Entrega Final'
+                            ? 'Finalizado'
+                            : p.estado === 'Finalizado'
+                            ? 'En Curso'
+                            : p.estado || 'En Curso';
+                        const mon = String(p.moneda || 'USD').toUpperCase();
 
-                      return (
-                        <div
-                          key={p.codigo}
-                          className="bg-[#181818] border border-white/10 hover:border-[#EAB308]/60 rounded-xl overflow-hidden shadow-md transition-all"
-                        >
-                          <Link href={`/proyectos/${p.codigo}`} className="block">
-                            {p.portada_url && (
-                              <div
-                                className="h-24 bg-cover bg-center"
-                                style={{ backgroundImage: `url(${p.portada_url})` }}
-                              />
-                            )}
-                            <div className="p-3 space-y-2">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#EAB308]/15 text-[#EAB308]">
-                                  {p.codigo}
-                                </span>
-                                <span
-                                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                                    estadoMostrar === 'Finalizado'
-                                      ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
-                                      : estadoMostrar === 'Pausado'
-                                      ? 'bg-amber-950/70 border-amber-700/50 text-[#EAB308]'
-                                      : 'bg-cyan-950/70 border-cyan-700/50 text-cyan-300'
-                                  }`}
-                                >
-                                  {estadoMostrar}
-                                </span>
-                              </div>
-
-                              <div>
-                                <div className="text-xs font-extrabold text-white">{p.nombre}</div>
-                                <div className="text-[11px] text-gray-400">{p.tipologia}</div>
-                              </div>
-
-                              <div className="text-[11px] text-gray-300 space-y-0.5">
-                                <div className="flex items-center gap-1 truncate">
-                                  <User className="w-3 h-3 text-[#EAB308] flex-shrink-0" />
-                                  <span>
-                                    Comitente:{' '}
-                                    <strong>{p.cliente_nombre || 'Sin cliente'}</strong>
+                        return (
+                          <div
+                            key={p.codigo}
+                            className="bg-[#181818] border border-white/10 hover:border-[#EAB308]/60 rounded-xl overflow-hidden shadow-md transition-all"
+                          >
+                            <Link href={`/proyectos/${p.codigo}`} className="block">
+                              {p.portada_url && (
+                                <div
+                                  className="h-24 bg-cover bg-center"
+                                  style={{ backgroundImage: `url(${p.portada_url})` }}
+                                />
+                              )}
+                              <div className="p-3 space-y-2">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#EAB308]/15 text-[#EAB308]">
+                                    {p.codigo}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                      estadoMostrar === 'Finalizado'
+                                        ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
+                                        : estadoMostrar === 'Pausado'
+                                        ? 'bg-amber-950/70 border-amber-700/50 text-[#EAB308]'
+                                        : 'bg-cyan-950/70 border-cyan-700/50 text-cyan-300'
+                                    }`}
+                                  >
+                                    {estadoMostrar}
                                   </span>
                                 </div>
-                                {p.ubicacion && (
-                                  <div className="flex items-center gap-1 truncate text-gray-400">
-                                    <MapPin className="w-3 h-3 text-[#EAB308] flex-shrink-0" />
-                                    <span className="truncate">{p.ubicacion}</span>
+
+                                <div>
+                                  <div className="text-xs font-extrabold text-white">{p.nombre}</div>
+                                  <div className="text-[11px] text-gray-400">{p.tipologia}</div>
+                                </div>
+
+                                <div className="text-[11px] text-gray-300 space-y-0.5">
+                                  <div className="flex items-center gap-1 truncate">
+                                    <User className="w-3 h-3 text-[#EAB308] flex-shrink-0" />
+                                    <span>
+                                      Comitente:{' '}
+                                      <strong>{p.cliente_nombre || 'Sin cliente'}</strong>
+                                    </span>
                                   </div>
-                                )}
-                              </div>
+                                  {p.ubicacion && (
+                                    <div className="flex items-center gap-1 truncate text-gray-400">
+                                      <MapPin className="w-3 h-3 text-[#EAB308] flex-shrink-0" />
+                                      <span className="truncate">{p.ubicacion}</span>
+                                    </div>
+                                  )}
+                                </div>
 
-                              <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[11px]">
-                                <span className="text-gray-400">{p.superficie || 0} m²</span>
-                                <span className="font-extrabold text-white">
-                                  {mon} $
-                                  {Number(p.presupuesto || 0).toLocaleString('es-AR', {
-                                    maximumFractionDigits: 2,
-                                  })}
-                                </span>
+                                <div className="flex items-center justify-between pt-1.5 border-t border-white/10 text-[11px]">
+                                  <span className="text-gray-400">{p.superficie || 0} m²</span>
+                                  <span className="font-extrabold text-white">
+                                    {mon} $
+                                    {Number(p.presupuesto || 0).toLocaleString('es-AR', {
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                          </Link>
+                            </Link>
 
-                          <div className="px-2.5 py-2 bg-black/20 border-t border-white/10 flex items-center justify-between gap-1">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => moverEtapaKanban(p, -1)}
-                              className="px-1.5 py-1 rounded bg-[#242424] border border-white/10 text-[10px] font-bold text-gray-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                            >
-                              ‹ Ant.
-                            </button>
-                            <div className="flex items-center gap-0.5">
+                            <div className="px-2.5 py-2 bg-black/20 border-t border-white/10 flex items-center justify-between gap-1">
                               <button
                                 type="button"
-                                onClick={() => abrirModalEditar(p)}
-                                className="p-1 rounded hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
-                                title="Editar proyecto"
+                                disabled={idx === 0}
+                                onClick={() => moverEtapaKanban(p, -1)}
+                                className="px-1.5 py-1 rounded bg-[#242424] border border-white/10 text-[10px] font-bold text-gray-300 hover:text-white disabled:opacity-35 cursor-pointer"
                               >
-                                <Edit3 className="w-3 h-3" />
+                                ‹ Ant.
                               </button>
+                              <div className="flex items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => abrirModalEditar(p)}
+                                  className="p-1 rounded hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
+                                  title="Editar proyecto"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => eliminarProyecto(p)}
+                                  className="p-1 rounded hover:bg-rose-950/60 text-gray-400 hover:text-rose-400 cursor-pointer"
+                                  title="Enviar a papelera"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
                               <button
                                 type="button"
-                                onClick={() => eliminarProyecto(p)}
-                                className="p-1 rounded hover:bg-rose-950/60 text-gray-400 hover:text-rose-400 cursor-pointer"
-                                title="Enviar a papelera"
+                                disabled={idx === ETAPAS_OBRA.length - 1}
+                                onClick={() => moverEtapaKanban(p, 1)}
+                                className="px-1.5 py-1 rounded bg-[#242424] border border-white/10 text-[10px] font-bold text-gray-300 hover:text-white disabled:opacity-35 cursor-pointer"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                Sig. ›
                               </button>
                             </div>
-                            <button
-                              type="button"
-                              disabled={idx === ETAPAS_OBRA.length - 1}
-                              onClick={() => moverEtapaKanban(p, 1)}
-                              className="px-1.5 py-1 rounded bg-[#242424] border border-white/10 text-[10px] font-bold text-gray-300 hover:text-white disabled:opacity-35 cursor-pointer"
-                            >
-                              Sig. ›
-                            </button>
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      {/* VISTA 2: CRONOGRAMA COMPARATIVO DE OBRAS EN CURSO */}
-      {vista === 'cronograma' && (
-        <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
-          <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
-            <div>
-              <h2 className="text-sm font-extrabold text-white">
-                Cronograma de Obras · Planificado vs. Real
-              </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Editá las fechas directamente en la tabla izquierda para actualizar las barras comparativas del cronograma
-              </p>
+        {/* VISTA 2: CRONOGRAMA COMPARATIVO DE OBRAS EN CURSO */}
+        {vista === 'cronograma' && (
+          <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
+            <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+              <div>
+                <h2 className="text-sm font-extrabold text-white">
+                  Cronograma de Obras · Planificado vs. Real
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Editá las fechas directamente en la tabla izquierda para actualizar las barras comparativas del cronograma
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1.5 text-gray-300">
+                  <span
+                    className="w-3.5 h-2.5 rounded-sm inline-block opacity-35 border border-dashed"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      borderColor: 'var(--accent)',
+                    }}
+                  />
+                  Planificado
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-gray-300">
+                  <span
+                    className="w-3.5 h-2.5 rounded-sm inline-block"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  />
+                  Ejecución Real
+                </span>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold">
-              <span className="inline-flex items-center gap-1.5 text-gray-300">
-                <span
-                  className="w-3.5 h-2.5 rounded-sm inline-block opacity-35 border border-dashed"
-                  style={{
-                    backgroundColor: 'var(--accent)',
-                    borderColor: 'var(--accent)',
-                  }}
-                />
-                Planificado
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-gray-300">
-                <span
-                  className="w-3.5 h-2.5 rounded-sm inline-block"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                />
-                Ejecución Real
-              </span>
+            <div className="overflow-x-auto border border-white/10 rounded-xl">
+              <table className="w-full text-left border-collapse min-w-[1180px]">
+                <thead>
+                  <tr className="bg-[#181818] border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-gray-300">
+                    <th className="py-3 px-3 w-48">OBRA / PROYECTO</th>
+                    <th className="py-3 px-2 w-32">INICIO PLAN</th>
+                    <th className="py-3 px-2 w-32">FIN PLAN</th>
+                    <th className="py-3 px-2 w-32">INICIO REAL</th>
+                    <th className="py-3 px-2 w-32">FIN REAL</th>
+                    <th className="py-3 px-2 w-20 text-center">% AVANCE</th>
+                    <th className="py-2 px-2">
+                      <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
+                        {rangoCronograma.meses.map((m) => (
+                          <div
+                            key={m.key}
+                            className="px-1 py-1 border-r border-white/10 text-[10px] font-bold text-gray-400"
+                          >
+                            {m.label}
+                          </div>
+                        ))}
+                      </div>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10 text-xs">
+                  {proyectosFiltrados.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-400">
+                        No hay obras para mostrar en el cronograma.
+                      </td>
+                    </tr>
+                  ) : (
+                    proyectosFiltrados.map((p) => {
+                      const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
+                      const idxEtapa = Math.max(0, ETAPAS_OBRA.indexOf(etapaNorm));
+                      const pctAvance =
+                        etapaNorm === 'Entrega Final'
+                          ? 100
+                          : Math.round(((idxEtapa + 1) / ETAPAS_OBRA.length) * 100);
+
+                      const finPlan = p.fecha_fin_plan || p.entrega_estimada || '';
+                      const barraPlan = calcularPosicionBarra(p.fecha_inicio, finPlan);
+                      const barraReal = calcularPosicionBarra(
+                        p.fecha_inicio_real || p.fecha_inicio,
+                        p.fecha_fin_real || (p.fecha_inicio_real ? new Date().toISOString().split('T')[0] : '')
+                      );
+
+                      return (
+                        <tr key={p.codigo} className="hover:bg-white/5">
+                          <td className="py-2.5 px-3">
+                            <Link
+                              href={`/proyectos/${p.codigo}`}
+                              className="font-extrabold text-white hover:underline block truncate max-w-[180px]"
+                            >
+                              {p.nombre}
+                            </Link>
+                            <span className="text-[10px] text-gray-400">{p.codigo}</span>
+                          </td>
+
+                          <td className="py-2 px-1.5">
+                            <input
+                              type="date"
+                              value={p.fecha_inicio || ''}
+                              onChange={(e) =>
+                                actualizarFechaCronograma(p, 'fecha_inicio', e.target.value)
+                              }
+                              className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
+                            />
+                          </td>
+
+                          <td className="py-2 px-1.5">
+                            <input
+                              type="date"
+                              value={finPlan}
+                              onChange={(e) =>
+                                actualizarFechaCronograma(p, 'fecha_fin_plan', e.target.value)
+                              }
+                              className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
+                            />
+                          </td>
+
+                          <td className="py-2 px-1.5">
+                            <input
+                              type="date"
+                              value={p.fecha_inicio_real || ''}
+                              onChange={(e) =>
+                                actualizarFechaCronograma(p, 'fecha_inicio_real', e.target.value)
+                              }
+                              className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
+                            />
+                          </td>
+
+                          <td className="py-2 px-1.5">
+                            <input
+                              type="date"
+                              value={p.fecha_fin_real || ''}
+                              onChange={(e) =>
+                                actualizarFechaCronograma(p, 'fecha_fin_real', e.target.value)
+                              }
+                              className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
+                            />
+                          </td>
+
+                          <td className="py-2 px-2 text-center font-extrabold text-xs">
+                            {pctAvance}%
+                          </td>
+
+                          <td className="py-2 px-2">
+                            <div className="relative h-9 bg-[#181818] rounded-lg border border-white/10 overflow-hidden">
+                              <div className="absolute inset-0 grid grid-flow-col auto-cols-fr pointer-events-none">
+                                {rangoCronograma.meses.map((m) => (
+                                  <div key={m.key} className="border-r border-white/10 h-full" />
+                                ))}
+                              </div>
+
+                              {barraPlan && (
+                                <div
+                                  title={`Planificado: ${formatearFechaCorta(
+                                    p.fecha_inicio
+                                  )} → ${formatearFechaCorta(finPlan)}`}
+                                  style={{
+                                    left: barraPlan.left,
+                                    width: barraPlan.width,
+                                    backgroundColor: 'var(--accent)',
+                                  }}
+                                  className="absolute top-1 h-3 rounded-sm opacity-35"
+                                />
+                              )}
+
+                              {barraReal && (
+                                <div
+                                  title={`Real: ${formatearFechaCorta(
+                                    p.fecha_inicio_real || p.fecha_inicio
+                                  )} → ${formatearFechaCorta(p.fecha_fin_real || 'En curso')}`}
+                                  style={{
+                                    left: barraReal.left,
+                                    width: barraReal.width,
+                                    backgroundColor: 'var(--accent)',
+                                  }}
+                                  className="absolute bottom-1 h-3.5 rounded-sm shadow"
+                                />
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
+        )}
 
-          <div className="overflow-x-auto border border-white/10 rounded-xl">
-            <table className="w-full text-left border-collapse min-w-[1180px]">
-              <thead>
-                <tr className="bg-[#181818] border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-gray-300">
-                  <th className="py-3 px-3 w-48">OBRA / PROYECTO</th>
-                  <th className="py-3 px-2 w-32">INICIO PLAN</th>
-                  <th className="py-3 px-2 w-32">FIN PLAN</th>
-                  <th className="py-3 px-2 w-32">INICIO REAL</th>
-                  <th className="py-3 px-2 w-32">FIN REAL</th>
-                  <th className="py-3 px-2 w-20 text-center">% AVANCE</th>
-                  <th className="py-2 px-2">
-                    <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
-                      {rangoCronograma.meses.map((m) => (
-                        <div
-                          key={m.key}
-                          className="px-1 py-1 border-r border-white/10 text-[10px] font-bold text-gray-400"
-                        >
-                          {m.label}
-                        </div>
-                      ))}
-                    </div>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10 text-xs">
-                {proyectosFiltrados.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-400">
-                      No hay obras para mostrar en el cronograma.
-                    </td>
+        {/* VISTA 3: LISTA */}
+        {vista === 'lista' && (
+          <div className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    <th className="py-3.5 px-4">CÓDIGO / OBRA</th>
+                    <th className="py-3.5 px-4">COMITENTE</th>
+                    <th className="py-3.5 px-4">ETAPA</th>
+                    <th className="py-3.5 px-4">CERTIF. / REDET.</th>
+                    <th className="py-3.5 px-4">PRESUPUESTO</th>
+                    <th className="py-3.5 px-4">ESTADO</th>
+                    <th className="py-3.5 px-4 text-right">ACCIONES</th>
                   </tr>
-                ) : (
-                  proyectosFiltrados.map((p) => {
+                </thead>
+                <tbody className="divide-y divide-white/10 text-xs">
+                  {proyectosFiltrados.map((p) => {
                     const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
-                    const idxEtapa = Math.max(0, ETAPAS_OBRA.indexOf(etapaNorm));
-                    const pctAvance =
+                    const estadoNorm =
                       etapaNorm === 'Entrega Final'
-                        ? 100
-                        : Math.round(((idxEtapa + 1) / ETAPAS_OBRA.length) * 100);
-
-                    const finPlan = p.fecha_fin_plan || p.entrega_estimada || '';
-                    const barraPlan = calcularPosicionBarra(p.fecha_inicio, finPlan);
-                    const barraReal = calcularPosicionBarra(
-                      p.fecha_inicio_real || p.fecha_inicio,
-                      p.fecha_fin_real || (p.fecha_inicio_real ? new Date().toISOString().split('T')[0] : '')
-                    );
+                        ? 'Finalizado'
+                        : p.estado === 'Finalizado'
+                        ? 'En Curso'
+                        : p.estado || 'En Curso';
+                    const mon = String(p.moneda || 'USD').toUpperCase();
 
                     return (
                       <tr key={p.codigo} className="hover:bg-white/5">
-                        <td className="py-2.5 px-3">
+                        <td className="py-3.5 px-4">
                           <Link
                             href={`/proyectos/${p.codigo}`}
-                            className="font-extrabold text-white hover:underline block truncate max-w-[180px]"
+                            className="font-extrabold text-white hover:underline"
                           >
-                            {p.nombre}
+                            {p.codigo} · {p.nombre}
                           </Link>
-                          <span className="text-[10px] text-gray-400">{p.codigo}</span>
+                          <div className="text-[11px] text-gray-400">{p.tipologia}</div>
                         </td>
-
-                        <td className="py-2 px-1.5">
-                          <input
-                            type="date"
-                            value={p.fecha_inicio || ''}
-                            onChange={(e) =>
-                              actualizarFechaCronograma(p, 'fecha_inicio', e.target.value)
-                            }
-                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
-                          />
+                        <td className="py-3.5 px-4 text-gray-300">
+                          {p.cliente_nombre || 'Sin cliente'}
                         </td>
-
-                        <td className="py-2 px-1.5">
-                          <input
-                            type="date"
-                            value={finPlan}
-                            onChange={(e) =>
-                              actualizarFechaCronograma(p, 'fecha_fin_plan', e.target.value)
-                            }
-                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
-                          />
-                        </td>
-
-                        <td className="py-2 px-1.5">
-                          <input
-                            type="date"
-                            value={p.fecha_inicio_real || ''}
-                            onChange={(e) =>
-                              actualizarFechaCronograma(p, 'fecha_inicio_real', e.target.value)
-                            }
-                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
-                          />
-                        </td>
-
-                        <td className="py-2 px-1.5">
-                          <input
-                            type="date"
-                            value={p.fecha_fin_real || ''}
-                            onChange={(e) =>
-                              actualizarFechaCronograma(p, 'fecha_fin_real', e.target.value)
-                            }
-                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
-                          />
-                        </td>
-
-                        <td className="py-2 px-2 text-center font-extrabold text-xs">
-                          {pctAvance}%
-                        </td>
-
-                        <td className="py-2 px-2">
-                          <div className="relative h-9 bg-[#181818] rounded-lg border border-white/10 overflow-hidden">
-                            <div className="absolute inset-0 grid grid-flow-col auto-cols-fr pointer-events-none">
-                              {rangoCronograma.meses.map((m) => (
-                                <div key={m.key} className="border-r border-white/10 h-full" />
-                              ))}
-                            </div>
-
-                            {barraPlan && (
-                              <div
-                                title={`Planificado: ${formatearFechaCorta(
-                                  p.fecha_inicio
-                                )} → ${formatearFechaCorta(finPlan)}`}
-                                style={{
-                                  left: barraPlan.left,
-                                  width: barraPlan.width,
-                                  backgroundColor: 'var(--accent)',
-                                }}
-                                className="absolute top-1 h-3 rounded-sm opacity-35"
-                              />
-                            )}
-
-                            {barraReal && (
-                              <div
-                                title={`Real: ${formatearFechaCorta(
-                                  p.fecha_inicio_real || p.fecha_inicio
-                                )} → ${formatearFechaCorta(p.fecha_fin_real || 'En curso')}`}
-                                style={{
-                                  left: barraReal.left,
-                                  width: barraReal.width,
-                                  backgroundColor: 'var(--accent)',
-                                }}
-                                className="absolute bottom-1 h-3.5 rounded-sm shadow"
-                              />
-                            )}
+                        <td className="py-3.5 px-4 text-gray-300">{etapaNorm}</td>
+                        <td className="py-3.5 px-4 text-gray-300">
+                          <div>{p.certificaciones || 'Mensuales'}</div>
+                          <div className="text-[10px] text-gray-400">
+                            {p.redeterminacion_tipo === 'Índice CAC'
+                              ? `CAC (${p.cac_mes_base || 'OCT2026'})`
+                              : 'USD'}
                           </div>
+                        </td>
+                        <td className="py-3.5 px-4 font-extrabold text-white">
+                          {mon} $
+                          {Number(p.presupuesto || 0).toLocaleString('es-AR', {
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+                              estadoNorm === 'Finalizado'
+                                ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
+                                : 'bg-cyan-950/70 border-cyan-700/50 text-cyan-300'
+                            }`}
+                          >
+                            {estadoNorm}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 text-right space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => abrirModalEditar(p)}
+                            className="p-1.5 rounded-lg hover:bg-white/10 text-gray-300 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => eliminarProyecto(p)}
+                            className="p-1.5 rounded-lg hover:bg-rose-950/60 text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </td>
                       </tr>
                     );
-                  })
-                )}
-              </tbody>
-            </table>
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* VISTA 3: LISTA */}
-      {vista === 'lista' && (
-        <div className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                  <th className="py-3.5 px-4">CÓDIGO / OBRA</th>
-                  <th className="py-3.5 px-4">COMITENTE</th>
-                  <th className="py-3.5 px-4">ETAPA</th>
-                  <th className="py-3.5 px-4">CERTIF. / REDET.</th>
-                  <th className="py-3.5 px-4">PRESUPUESTO</th>
-                  <th className="py-3.5 px-4">ESTADO</th>
-                  <th className="py-3.5 px-4 text-right">ACCIONES</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10 text-xs">
-                {proyectosFiltrados.map((p) => {
-                  const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
-                  const estadoNorm =
-                    etapaNorm === 'Entrega Final'
-                      ? 'Finalizado'
-                      : p.estado === 'Finalizado'
-                      ? 'En Curso'
-                      : p.estado || 'En Curso';
-                  const mon = String(p.moneda || 'USD').toUpperCase();
+        {/* VISTA 4: TARJETAS */}
+        {vista === 'tarjetas' && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {proyectosFiltrados.map((p) => {
+              const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
+              const estadoNorm =
+                etapaNorm === 'Entrega Final'
+                  ? 'Finalizado'
+                  : p.estado === 'Finalizado'
+                  ? 'En Curso'
+                  : p.estado || 'En Curso';
+              const mon = String(p.moneda || 'USD').toUpperCase();
 
-                  return (
-                    <tr key={p.codigo} className="hover:bg-white/5">
-                      <td className="py-3.5 px-4">
-                        <Link
-                          href={`/proyectos/${p.codigo}`}
-                          className="font-extrabold text-white hover:underline"
-                        >
-                          {p.codigo} · {p.nombre}
-                        </Link>
-                        <div className="text-[11px] text-gray-400">{p.tipologia}</div>
-                      </td>
-                      <td className="py-3.5 px-4 text-gray-300">
-                        {p.cliente_nombre || 'Sin cliente'}
-                      </td>
-                      <td className="py-3.5 px-4 text-gray-300">{etapaNorm}</td>
-                      <td className="py-3.5 px-4 text-gray-300">
-                        <div>{p.certificaciones || 'Mensuales'}</div>
-                        <div className="text-[10px] text-gray-400">
-                          {p.redeterminacion_tipo === 'Índice CAC'
-                            ? `CAC (${p.cac_mes_base || 'OCT2026'})`
-                            : 'USD'}
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-extrabold text-white">
-                        {mon} $
-                        {Number(p.presupuesto || 0).toLocaleString('es-AR', {
-                          maximumFractionDigits: 2,
-                        })}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
-                            estadoNorm === 'Finalizado'
-                              ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
-                              : 'bg-cyan-950/70 border-cyan-700/50 text-cyan-300'
-                          }`}
-                        >
+              return (
+                <div
+                  key={p.codigo}
+                  className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between"
+                >
+                  <Link href={`/proyectos/${p.codigo}`}>
+                    <div
+                      className="h-36 bg-cover bg-center bg-gray-800"
+                      style={
+                        p.portada_url ? { backgroundImage: `url(${p.portada_url})` } : undefined
+                      }
+                    />
+                    <div className="p-5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-[#EAB308]">{p.codigo}</span>
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-950/70 text-cyan-300">
                           {estadoNorm}
                         </span>
-                      </td>
-                      <td className="py-3.5 px-4 text-right space-x-1">
-                        <button
-                          type="button"
-                          onClick={() => abrirModalEditar(p)}
-                          className="p-1.5 rounded-lg hover:bg-white/10 text-gray-300 cursor-pointer"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => eliminarProyecto(p)}
-                          className="p-1.5 rounded-lg hover:bg-rose-950/60 text-rose-400 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                      </div>
+                      <h3 className="text-base font-extrabold text-white">{p.nombre}</h3>
+                      <p className="text-xs text-gray-400">
+                        {p.tipologia} · {p.cliente_nombre || 'Sin cliente'}
+                      </p>
+                      <div className="pt-2 flex justify-between text-xs font-bold border-t border-white/10">
+                        <span>{etapaNorm}</span>
+                        <span>
+                          {mon} ${Number(p.presupuesto || 0).toLocaleString('es-AR')}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                </div>
+              );
+            })}
           </div>
-        </div>
-      )}
-
-      {/* VISTA 4: TARJETAS */}
-      {vista === 'tarjetas' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {proyectosFiltrados.map((p) => {
-            const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
-            const estadoNorm =
-              etapaNorm === 'Entrega Final'
-                ? 'Finalizado'
-                : p.estado === 'Finalizado'
-                ? 'En Curso'
-                : p.estado || 'En Curso';
-            const mon = String(p.moneda || 'USD').toUpperCase();
-
-            return (
-              <div
-                key={p.codigo}
-                className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between"
-              >
-                <Link href={`/proyectos/${p.codigo}`}>
-                  <div
-                    className="h-36 bg-cover bg-center bg-gray-800"
-                    style={
-                      p.portada_url ? { backgroundImage: `url(${p.portada_url})` } : undefined
-                    }
-                  />
-                  <div className="p-5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#EAB308]">{p.codigo}</span>
-                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-950/70 text-cyan-300">
-                        {estadoNorm}
-                      </span>
-                    </div>
-                    <h3 className="text-base font-extrabold text-white">{p.nombre}</h3>
-                    <p className="text-xs text-gray-400">
-                      {p.tipologia} · {p.cliente_nombre || 'Sin cliente'}
-                    </p>
-                    <div className="pt-2 flex justify-between text-xs font-bold border-t border-white/10">
-                      <span>{etapaNorm}</span>
-                      <span>
-                        {mon} ${Number(p.presupuesto || 0).toLocaleString('es-AR')}
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              </div>
-            );
-          })}
-        </div>
-      )}
+        )}
+      </div>
 
       {/* MODAL NUEVO / EDITAR PROYECTO */}
       {modalAbierto &&

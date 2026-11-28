@@ -26,7 +26,7 @@ export function reproducirSonidoNotificacion() {
       osc.stop(ctx.currentTime + n.delay + n.dur + 0.02);
     });
   } catch {
-    // Silencioso si el navegador bloquea audio sin interacción
+    // Silencioso
   }
 }
 
@@ -95,20 +95,16 @@ export default function NotificacionesTopbar() {
         const textoLower = texto.toLowerCase();
         const autor = String(c.autor || 'Equipo').trim();
 
-        // 1. Verificar si ESTE usuario ya la marcó como vista
         const vistosPor: string[] = Array.isArray(c.vistos_por) ? c.vistos_por : [];
         if (vistosPor.some((u) => String(u).toLowerCase() === nombreNorm)) continue;
         if (vistosLocal.includes(uid)) continue;
 
-        // 2. Verificar si tiene menciones (@Nombre) o si es un aviso general para todos
         const tieneMencionArroba = texto.includes('@');
         const mencionaAlUsuario =
           textoLower.includes(`@${nombreNorm}`) ||
           textoLower.includes(`@${sinArq}`) ||
           (primerNombre.length >= 4 && textoLower.includes(`@${primerNombre}`));
 
-        // Si NO tiene @, les aparece a TODOS los integrantes del equipo.
-        // Si TIENE @, les aparece únicamente a los usuarios arrobados.
         if (!tieneMencionArroba || mencionaAlUsuario) {
           todosAvisos.push({
             uid,
@@ -125,7 +121,6 @@ export default function NotificacionesTopbar() {
 
     todosAvisos.sort((a, b) => Number(b.comentarioId || 0) - Number(a.comentarioId || 0));
 
-    // Sonido automático cuando ingresa una notificación nueva
     if (primeraCargaRef.current) {
       todosAvisos.forEach((a) => idsNotificadosRef.current.add(a.uid));
       primeraCargaRef.current = false;
@@ -169,11 +164,8 @@ export default function NotificacionesTopbar() {
 
   const marcarComoVista = async (aviso: any, navegarAlProyecto = false) => {
     const nombreNorm = usuarioActual.trim().toLowerCase();
-
-    // Quitar de la lista visual de ESTE usuario
     setAvisos((prev) => prev.filter((a) => a.uid !== aviso.uid));
 
-    // Guardar en localStorage de ESTE usuario
     try {
       const clave = `mb_notif_vistas_${nombreNorm}`;
       const prevLocal = JSON.parse(localStorage.getItem(clave) || '[]');
@@ -184,7 +176,6 @@ export default function NotificacionesTopbar() {
       // Silencioso
     }
 
-    // Guardar en Supabase (vistos_por) sin borrar el comentario del proyecto
     const { data: proy } = await supabase
       .from('proyectos')
       .select('comentarios')
@@ -227,14 +218,15 @@ export default function NotificacionesTopbar() {
           setAbierto(next);
           if (next) cargarAvisos();
         }}
-        className={`px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-2 transition-all cursor-pointer border ${
+        title="Notificaciones"
+        className={`p-2 sm:px-3.5 sm:py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 sm:gap-2 transition-all cursor-pointer border ${
           abierto
             ? 'bg-[#25272E] border-[#D4EE36] text-white shadow-[0_0_0_1px_#D4EE36]'
             : 'bg-[#25272E] border-white/10 hover:border-white/25 text-gray-200'
         }`}
       >
         <Bell className="w-3.5 h-3.5 text-gray-300" />
-        <span>Notificaciones</span>
+        <span className="hidden sm:inline">Notificaciones</span>
         {avisos.length > 0 && (
           <span className="bg-[#D4EE36] text-black text-[10px] font-black px-1.5 py-0.2 rounded-full animate-pulse">
             {avisos.length}
@@ -243,7 +235,7 @@ export default function NotificacionesTopbar() {
       </button>
 
       {abierto && (
-        <div className="absolute right-0 mt-2.5 w-96 bg-[#141519] border border-[#D4EE36]/50 rounded-2xl shadow-2xl p-4 z-[9999]">
+        <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 mt-2.5 sm:w-96 bg-[#141519] border border-[#D4EE36]/50 rounded-2xl shadow-2xl p-4 z-[9999]">
           <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
             <div className="flex items-center gap-2">
               <span className="text-xs font-extrabold tracking-wider uppercase text-white">
@@ -293,7 +285,6 @@ export default function NotificacionesTopbar() {
                         e.stopPropagation();
                         marcarComoVista(av, false);
                       }}
-                      title="Marcar como vista (quitar de mis notificaciones)"
                       className="text-[10px] font-bold text-gray-400 hover:text-white px-2 py-0.5 rounded bg-white/5 cursor-pointer"
                     >
                       Vista ✓

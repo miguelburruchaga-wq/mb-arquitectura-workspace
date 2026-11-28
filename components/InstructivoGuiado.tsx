@@ -189,6 +189,35 @@ const GUIAS_POR_RUTA: Record<string, PasoInstructivo[]> = {
       objetivo: 'topbar',
     },
   ],
+  '/agenda': [
+    {
+      seccionEtiqueta: 'SECCIÓN RESALTADA: CABECERA DE VISITAS Y AGENDA',
+      subtitulo: 'Reuniones, inspecciones de obra y bitácora',
+      titulo: 'Paso 1 de 3: Agendá visitas y activá alarmas',
+      descripcion:
+        'Programá visitas a obra o reuniones con clientes desde "+ Agendar visita", definí horario, responsable y recordatorio con alarma.',
+      nota: 'Podés activar o silenciar las alarmas sonoras desde el botón Recordatorios en la barra superior.',
+      objetivo: 'cabecera',
+    },
+    {
+      seccionEtiqueta: 'SECCIÓN RESALTADA: AGENDA Y BITÁCORA FOTOGRÁFICA',
+      subtitulo: 'Registro visual del avance de obra',
+      titulo: 'Paso 2 de 3: Cargá actas y fotos etiquetadas',
+      descripcion:
+        'En cada visita podés redactar el acta de obra y adjuntar fotografías clasificadas como Antes, En Obra o Final de Obra.',
+      nota: 'Las fotos cargadas se suman automáticamente a la Bitácora Fotográfica del proyecto y al Reporte para el cliente.',
+      objetivo: 'contenido',
+    },
+    {
+      seccionEtiqueta: 'SECCIÓN RESALTADA: BARRA SUPERIOR',
+      subtitulo: 'Avisos en tiempo real',
+      titulo: 'Paso 3 de 3: Notificaciones y recordatorios',
+      descripcion:
+        'Cuando llega la hora programada de una visita, el sistema dispara un aviso visual y sonoro en pantalla.',
+      nota: 'Tocá "Detener alarma" en el cartel emergente para confirmar el recordatorio.',
+      objetivo: 'topbar',
+    },
+  ],
   '/proveedores': [
     {
       seccionEtiqueta: 'SECCIÓN RESALTADA: CABECERA DE PROVEEDORES',
@@ -479,37 +508,52 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
     const headerEl = document.querySelector('header');
     const mainEl = document.querySelector('main');
 
-    const sidebarWidth = asideEl ? asideEl.getBoundingClientRect().width : 240;
+    const asideRect = asideEl ? asideEl.getBoundingClientRect() : null;
+    const sidebarVisible = Boolean(asideRect && asideRect.width > 40);
+    const sidebarWidth = sidebarVisible && asideRect ? asideRect.width + 12 : 0;
+
     const headerRect = headerEl
       ? headerEl.getBoundingClientRect()
       : { top: 12, left: sidebarWidth + 12, width: vw - sidebarWidth - 24, height: 52 };
 
-    // 1. Menú lateral
-    if (pasoActual.objetivo === 'sidebar' && asideEl) {
-      const r = asideEl.getBoundingClientRect();
-      setRectResaltado({
-        top: Math.max(4, r.top + 4),
-        left: Math.max(4, r.left + 4),
-        width: Math.max(180, r.width - 8),
-        height: Math.min(vh - 8, r.height - 8),
-      });
-      return;
+    // 1. Menú lateral (o dock inferior en móvil/ventana chica)
+    if (pasoActual.objetivo === 'sidebar') {
+      if (sidebarVisible && asideRect) {
+        setRectResaltado({
+          top: Math.max(4, asideRect.top + 4),
+          left: Math.max(4, asideRect.left + 4),
+          width: Math.max(180, asideRect.width - 8),
+          height: Math.min(vh - 8, asideRect.height - 8),
+        });
+        return;
+      }
+      const dockEl = document.querySelector('nav.fixed');
+      if (dockEl) {
+        const dRect = dockEl.getBoundingClientRect();
+        setRectResaltado({
+          top: Math.max(4, dRect.top - 4),
+          left: Math.max(4, dRect.left),
+          width: Math.min(vw - 8, dRect.width),
+          height: Math.max(56, dRect.height + 4),
+        });
+        return;
+      }
     }
 
     // 2. Barra superior
     if (pasoActual.objetivo === 'topbar') {
       setRectResaltado({
         top: Math.max(4, headerRect.top),
-        left: Math.max(sidebarWidth + 8, headerRect.left),
-        width: Math.max(260, headerRect.width),
+        left: Math.max(8, headerRect.left),
+        width: Math.min(vw - 16, headerRect.width),
         height: Math.max(44, headerRect.height),
       });
       return;
     }
 
-    const contentLeft = sidebarWidth + 24;
-    const contentWidth = Math.max(300, vw - contentLeft - 24);
-    const contentTop = headerRect.top + headerRect.height + 16;
+    const contentLeft = sidebarVisible ? sidebarWidth + 16 : 12;
+    const contentWidth = Math.max(280, vw - contentLeft - 12);
+    const contentTop = headerRect.top + headerRect.height + 12;
 
     const contenedorBloques = mainEl?.firstElementChild as HTMLElement | null;
     const hijosVisibles = contenedorBloques
@@ -534,7 +578,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
           top: topReal,
           left: contentLeft,
           width: contentWidth,
-          height: Math.max(180, bottomReal - topReal),
+          height: Math.max(160, bottomReal - topReal),
         });
         return;
       }
@@ -543,7 +587,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
         top: contentTop,
         left: contentLeft,
         width: contentWidth,
-        height: Math.min(vh - contentTop - 24, Math.max(220, vh * 0.42)),
+        height: Math.min(vh - contentTop - 24, Math.max(200, vh * 0.42)),
       });
       return;
     }
@@ -557,7 +601,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
           top: topInf,
           left: contentLeft,
           width: contentWidth,
-          height: Math.max(260, vh - topInf - 16),
+          height: Math.max(240, vh - topInf - 16),
         });
         return;
       }
@@ -566,7 +610,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
         top: Math.max(contentTop, topInf),
         left: contentLeft,
         width: contentWidth,
-        height: Math.max(240, vh - Math.max(contentTop, topInf) - 16),
+        height: Math.max(220, vh - Math.max(contentTop, topInf) - 16),
       });
       return;
     }
@@ -575,7 +619,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
     if (hijosVisibles.length > 1) {
       const bloqueContenido = hijosVisibles[hijosVisibles.length - 1].getBoundingClientRect();
       const topCont = Math.max(contentTop, bloqueContenido.top - 6);
-      const bottomCont = Math.min(vh - 16, Math.max(topCont + 240, bloqueContenido.bottom + 8));
+      const bottomCont = Math.min(vh - 16, Math.max(topCont + 220, bloqueContenido.bottom + 8));
       setRectResaltado({
         top: topCont,
         left: contentLeft,
@@ -586,12 +630,12 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
     }
 
     const mainRect = mainEl ? mainEl.getBoundingClientRect() : null;
-    const topCont = contentTop + 150;
+    const topCont = contentTop + 140;
     setRectResaltado({
       top: topCont,
       left: contentLeft,
       width: contentWidth,
-      height: Math.min(vh - topCont - 16, Math.max(260, (mainRect?.height || 520) - 160)),
+      height: Math.min(vh - topCont - 16, Math.max(240, (mainRect?.height || 520) - 160)),
     });
   }, [abierto, pasoActual, pathname]);
 
@@ -648,10 +692,25 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
 
   const estiloTarjeta = useMemo(() => {
     if (!rectResaltado || typeof window === 'undefined') {
-      return { top: '120px', left: '280px' };
+      return { top: '120px', left: '16px' };
     }
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+
+    if (vw < 768) {
+      if (pasoActual.objetivo === 'sidebar' || pasoActual.objetivo === 'inferior') {
+        return {
+          top: '84px',
+          left: '16px',
+          right: '16px',
+        };
+      }
+      return {
+        bottom: '24px',
+        left: '16px',
+        right: '16px',
+      };
+    }
 
     if (pasoActual.objetivo === 'sidebar') {
       return {
@@ -702,17 +761,18 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
       <button
         type="button"
         onClick={abrirInstructivo}
-        className="bg-[#25272E] hover:bg-white/10 border border-white/10 hover:border-[#D4EE36]/50 rounded-full px-3 py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+        title={tr('instructivo')}
+        className="bg-[#25272E] hover:bg-white/10 border border-white/10 hover:border-[#D4EE36]/50 rounded-full p-2 sm:px-3 sm:py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
       >
         <HelpCircle className="w-3.5 h-3.5 text-gray-400" />
-        <span>{tr('instructivo')}</span>
+        <span className="hidden sm:inline">{tr('instructivo')}</span>
       </button>
 
       {abierto &&
         montado &&
         createPortal(
           <div className="fixed inset-0 z-[10050] pointer-events-auto select-none">
-            {/* CAPA BLOQUEADORA DE INTERACCIÓN CON EL FONDO (NO PERMITE MOVER NI CLICKEAR AFUERA) */}
+            {/* CAPA BLOQUEADORA DE INTERACCIÓN CON EL FONDO */}
             <div
               onClick={() => setAbierto(false)}
               className="fixed inset-0 bg-transparent cursor-default"
@@ -729,7 +789,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
                 }}
                 className="fixed border-2 border-[#D4EE36] rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.78),0_0_28px_rgba(212,238,54,0.35)] pointer-events-none transition-all duration-300 z-[10051]"
               >
-                <span className="-top-3.5 left-4 absolute bg-[#D4EE36] text-black px-3 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide uppercase shadow-md">
+                <span className="-top-3.5 left-4 absolute bg-[#D4EE36] text-black px-3 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide uppercase shadow-md max-w-[calc(100%-2rem)] truncate">
                   {pasoActual.seccionEtiqueta}
                 </span>
               </div>
@@ -738,7 +798,7 @@ export default function InstructivoGuiado({ tr }: { tr: (k: string) => string })
             {/* TARJETA FLOTANTE DEL INSTRUCTIVO */}
             <div
               style={estiloTarjeta}
-              className="fixed w-[410px] max-w-[calc(100vw-32px)] bg-[#14171D] border border-[#D4EE36]/50 rounded-2xl p-5 shadow-2xl z-[10052] space-y-4"
+              className="fixed md:w-[410px] max-w-[calc(100vw-32px)] bg-[#14171D] border border-[#D4EE36]/50 rounded-2xl p-5 shadow-2xl z-[10052] space-y-4"
             >
               <div className="flex items-center justify-between">
                 <div className="inline-flex items-center gap-2 text-xs font-extrabold text-white">

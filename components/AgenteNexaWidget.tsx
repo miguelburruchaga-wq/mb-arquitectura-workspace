@@ -133,12 +133,13 @@ export default function AgenteNexaWidget() {
         <button
           type="button"
           onClick={() => setAbierto(true)}
-          className="fixed bottom-6 right-6 z-[9990] bg-[#161616] hover:bg-[#202020] border-2 border-[#D4EE36] text-white px-4 py-3 rounded-full shadow-[0_10px_30px_rgba(0,0,0,0.65)] flex items-center gap-2.5 cursor-pointer transition-transform hover:scale-105 group"
+          title="Nexa IA · Copiloto del estudio"
+          className="fixed bottom-24 xl:bottom-6 right-4 xl:right-6 z-[9990] bg-[#161616] hover:bg-[#202020] border-2 border-[#D4EE36] text-white w-12 h-12 xl:w-auto xl:h-auto xl:px-4 xl:py-3 rounded-full shadow-[0_10px_30px_rgba(0,0,0,0.75)] flex items-center justify-center xl:gap-2.5 cursor-pointer transition-transform hover:scale-105 group"
         >
-          <span className="w-8 h-8 rounded-full bg-[#D4EE36] text-black flex items-center justify-center font-black shadow">
+          <span className="w-8 h-8 rounded-full bg-[#D4EE36] text-black flex items-center justify-center font-black shadow flex-shrink-0">
             <Sparkles className="w-4 h-4" />
           </span>
-          <div className="text-left pr-1">
+          <div className="hidden xl:block text-left pr-1">
             <div className="text-xs font-extrabold text-white leading-tight flex items-center gap-1.5">
               Nexa IA
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
@@ -150,14 +151,14 @@ export default function AgenteNexaWidget() {
 
       {abierto && (
         <div
-          className={`fixed bottom-6 right-6 z-[9995] bg-[#141414] border border-[#D4EE36]/60 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200 ${
+          className={`fixed bottom-24 xl:bottom-6 right-3 xl:right-6 z-[9995] bg-[#141414] border border-[#D4EE36]/60 rounded-3xl shadow-2xl flex flex-col overflow-hidden transition-all duration-200 ${
             ampliado
-              ? 'w-[720px] max-w-[calc(100vw-2rem)] h-[84vh] max-h-[calc(100vh-3rem)]'
-              : 'w-[400px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-3rem)]'
+              ? 'w-[720px] max-w-[calc(100vw-1.5rem)] h-[76vh] xl:h-[84vh] max-h-[calc(100vh-7rem)]'
+              : 'w-[400px] max-w-[calc(100vw-1.5rem)] h-[65vh] xl:h-[560px] max-h-[calc(100vh-7rem)]'
           }`}
         >
           {/* CABECERA */}
-          <div className="px-5 py-3.5 bg-[#1A1A1A] border-b border-white/10 flex items-center justify-between">
+          <div className="px-4 sm:px-5 py-3.5 bg-[#1A1A1A] border-b border-white/10 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-full bg-[#D4EE36] text-black flex items-center justify-center font-black shadow">
                 <Sparkles className="w-4 h-4" />
@@ -176,7 +177,7 @@ export default function AgenteNexaWidget() {
                 type="button"
                 onClick={() => setAmpliado((prev) => !prev)}
                 title={ampliado ? 'Reducir ventana' : 'Ampliar ventana'}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-[#D4EE36] hover:bg-white/10 cursor-pointer"
+                className="hidden sm:inline-flex p-1.5 rounded-lg text-gray-400 hover:text-[#D4EE36] hover:bg-white/10 cursor-pointer"
               >
                 {ampliado ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
               </button>

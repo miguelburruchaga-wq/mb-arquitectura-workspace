@@ -142,32 +142,32 @@ export default function Topbar() {
   };
 
   return (
-    <header className="sticky top-3 z-40 mx-3 mt-3 mb-1 bg-[#181818]/95 backdrop-blur-md border border-white/10 rounded-full px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shadow-xl">
-      {/* BOTÓN HAMBURGUESA EN PANTALLAS CHICAS + BUSCADOR GLOBAL */}
-      <div className="flex items-center gap-2 flex-1 min-w-0">
+    <header className="sticky top-2 sm:top-3 z-40 mx-2 sm:mx-3 mt-2 sm:mt-3 mb-1 bg-[#181818]/95 backdrop-blur-md border border-white/10 rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 flex items-center justify-between gap-1.5 sm:gap-2 shadow-xl max-w-[calc(100vw-1rem)]">
+      {/* BOTÓN HAMBURGUESA EN MÓVIL/VENTANA CHICA + BUSCADOR */}
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
         <button
           type="button"
           onClick={abrirMenuMovil}
           title="Abrir menú"
-          className="lg:hidden w-8 h-8 rounded-full bg-[#25272E] hover:bg-white/10 border border-white/10 flex items-center justify-center text-gray-200 flex-shrink-0 cursor-pointer"
+          className="xl:hidden w-8 h-8 rounded-full bg-[#25272E] hover:bg-white/10 border border-white/10 flex items-center justify-center text-gray-200 flex-shrink-0 cursor-pointer"
         >
           <Menu className="w-4 h-4" />
         </button>
 
-        <form onSubmit={manejarBusqueda} className="relative flex-1 min-w-[120px] max-w-md">
-          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <form onSubmit={manejarBusqueda} className="relative flex-1 min-w-[72px] max-w-md">
+          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 sm:left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={busquedaGlobal}
             onChange={(e) => setBusquedaGlobal(e.target.value)}
             placeholder={tr('buscarPlaceholder')}
-            className="w-full bg-[#22242A] border border-white/10 focus:border-[#D4EE36]/60 rounded-full pl-8 sm:pl-9 pr-3 py-1.5 text-xs text-white placeholder-gray-400 outline-none"
+            className="w-full bg-[#22242A] border border-white/10 focus:border-[#D4EE36]/60 rounded-full pl-8 sm:pl-9 pr-2.5 py-1.5 text-xs text-white placeholder-gray-400 outline-none"
           />
         </form>
       </div>
 
-      {/* CONTROLES DERECHA (COMPACTOS EN VENTANA CHICA) */}
-      <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+      {/* CONTROLES DERECHA ULTRA-COMPACTOS EN MÓVIL */}
+      <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">
         <button
           type="button"
           onClick={() => setModoPantalla(modoPantalla === 'claro' ? 'oscuro' : 'claro')}
@@ -191,7 +191,7 @@ export default function Topbar() {
           type="button"
           onClick={alternarRecordatorios}
           title={recordatoriosActivos ? tr('recordatoriosSi') : tr('recordatoriosNo')}
-          className="bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full p-2 xl:px-3 xl:py-1.5 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+          className="hidden sm:inline-flex bg-[#25272E] hover:bg-white/10 border border-white/10 rounded-full p-2 xl:px-3 xl:py-1.5 text-xs font-bold text-gray-200 items-center gap-1.5 cursor-pointer"
         >
           <AlarmClock className="w-3.5 h-3.5 text-[#D4EE36]" />
           <span className="hidden xl:inline">
@@ -199,7 +199,7 @@ export default function Topbar() {
           </span>
         </button>
 
-        <span className="bg-[#2B2410] border border-[#EAB308]/50 text-[#EAB308] rounded-full px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold">
+        <span className="hidden md:inline-block bg-[#2B2410] border border-[#EAB308]/50 text-[#EAB308] rounded-full px-3 py-1.5 text-xs font-extrabold">
           {usuario.rol_sistema || tr('titular')}
         </span>
 
