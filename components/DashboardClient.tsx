@@ -24,7 +24,21 @@ import {
   ShieldCheck,
   Compass,
   StickyNote,
+  TrendingUp,
+  Layers,
+  Calendar as CalendarIcon,
+  CheckSquare,
 } from 'lucide-react';
+
+const ETAPAS_ORDEN = [
+  'Relevamiento y Concepto',
+  'Anteproyecto y Diseño',
+  'Presupuesto',
+  'Proyecto Ejecutivo y Detalles',
+  'Compras',
+  'Dirección y Ejecución de Obra',
+  'Entrega Final',
+];
 
 export default function DashboardClient({
   proyectos = [],
@@ -204,11 +218,31 @@ export default function DashboardClient({
     let presupuesto = 0;
     for (const p of proyectosActivos) {
       const e = String(p.estado || '').toLowerCase();
-      if (e.includes('obra')) obra++;
+      const et = String(p.etapa_actual || p.etapa || '').toLowerCase();
+      if (e.includes('obra') || et.includes('ejecución')) obra++;
       else if (e.includes('presupuesto') || e.includes('pausa')) presupuesto++;
       else diseno++;
     }
-    return { obra, diseno, presupuesto, total: proyectosActivos.length };
+    const total = proyectosActivos.length;
+    const pctObra = total > 0 ? Math.round((obra / total) * 100) : 0;
+    const pctDiseno = total > 0 ? Math.round((diseno / total) * 100) : 0;
+    const pctPresupuesto = total > 0 ? Math.max(0, 100 - pctObra - pctDiseno) : 0;
+    return { obra, diseno, presupuesto, total, pctObra, pctDiseno, pctPresupuesto };
+  }, [proyectosActivos]);
+
+  // Superficie y avance agrupado por etapa
+  const avancePorEtapa = useMemo(() => {
+    const grupos = ETAPAS_ORDEN.map((etapa) => {
+      const items = proyectosActivos.filter((p) => {
+        const raw = String(p.etapa_actual || p.etapa || 'Relevamiento y Concepto').trim();
+        return raw === etapa;
+      });
+      const m2 = items.reduce((acc, p) => acc + (Number(p.superficie || 0) || 0), 0);
+      return { etapa, cantidad: items.length, m2 };
+    }).filter((g) => g.cantidad > 0);
+
+    const maxCant = Math.max(1, ...grupos.map((g) => g.cantidad));
+    return { grupos, maxCant };
   }, [proyectosActivos]);
 
   const statsTareas = useMemo(() => {
@@ -233,6 +267,9 @@ export default function DashboardClient({
       }
     }
 
+    const total = tareas.length;
+    const pctCompletadas = total > 0 ? Math.round((completadas / total) * 100) : 0;
+
     return {
       atrasadas,
       porRealizar,
@@ -240,14 +277,28 @@ export default function DashboardClient({
       completadas,
       pendientes: listaPendientes.length,
       listaPendientes,
-      total: tareas.length,
+      total,
+      pctCompletadas,
     };
   }, [tareas]);
 
+  // Métricas Financieras + Tendencia últimos 6 meses
   const finanzasResumen = useMemo(() => {
     let ingresos = 0;
     let pendientes = 0;
     let gastos = 0;
+
+    const hoy = new Date();
+    const locale = idioma === 'EN' ? 'en-US' : idioma === 'PT' ? 'pt-BR' : 'es-AR';
+    const meses6 = Array.from({ length: 6 }, (_, idx) => {
+      const d = new Date(hoy.getFullYear(), hoy.getMonth() - (5 - idx), 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d
+        .toLocaleDateString(locale, { month: 'short' })
+        .replace('.', '')
+        .replace(/^\w/, (c) => c.toUpperCase());
+      return { ym, label, cobrado: 0, gastos: 0 };
+    });
 
     for (const m of movimientos) {
       const mon = String(m.moneda || 'USD').toUpperCase();
@@ -267,11 +318,31 @@ export default function DashboardClient({
       } else {
         pendientes += imp;
       }
+
+      const fechaStr = String(m.fecha || '');
+      const mesSlot = meses6.find((slot) => fechaStr.startsWith(slot.ym));
+      if (mesSlot) {
+        if (esEg) mesSlot.gastos += imp;
+        else if (esAbonado) mesSlot.cobrado += imp;
+      }
     }
 
+    const hayMovimientos6Meses = meses6.some((s) => s.cobrado > 0 || s.gastos > 0);
+    const maxSerie6 = Math.max(1, ...meses6.flatMap((s) => [s.cobrado, s.gastos]));
     const maxVal = Math.max(1, ingresos, pendientes, gastos);
-    return { ingresos, pendientes, gastos, maxVal };
-  }, [movimientos, moneda]);
+    const neto = ingresos - gastos;
+
+    return {
+      ingresos,
+      pendientes,
+      gastos,
+      neto,
+      maxVal,
+      meses6,
+      hayMovimientos6Meses,
+      maxSerie6,
+    };
+  }, [movimientos, moneda, idioma]);
 
   const semanaActual = useMemo(() => {
     const hoy = new Date();
@@ -306,6 +377,7 @@ export default function DashboardClient({
       };
     });
 
+    const totalSemana = dias.reduce((acc, d) => acc + d.cant, 0);
     const domingo = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + 6);
     const fmt = (d: Date) =>
       `${d.getDate()} ${d
@@ -313,7 +385,7 @@ export default function DashboardClient({
         .replace('.', '')
         .replace(/^\w/, (c) => c.toUpperCase())}`;
 
-    return { dias, rango: `${fmt(lunes)} – ${fmt(domingo)}` };
+    return { dias, rango: `${fmt(lunes)} – ${fmt(domingo)}`, totalSemana };
   }, [offsetSemanas, visitas, idioma]);
 
   const visitasDelDia = useMemo(() => {
@@ -325,13 +397,15 @@ export default function DashboardClient({
     return c?.nombre || '—';
   };
 
+  const primerNombreTitular = titularEstudio.split(' ')[0] || titularEstudio;
+
   return (
-    <div className="min-h-screen bg-[#121212] text-white p-8 font-sans space-y-6">
+    <div className="min-h-screen bg-[#121212] text-white p-4 sm:p-8 font-sans space-y-6">
       {/* 1. BANNER SUPERIOR + CABECERA + 4 TARJETAS KPI */}
-      <div className="space-y-5">
+      <div className="space-y-4 sm:space-y-5">
         {mostrarBanner ? (
           <div
-            className="relative rounded-2xl overflow-hidden border border-gray-800 h-44 flex items-end p-6 shadow-2xl bg-cover bg-center"
+            className="relative rounded-2xl overflow-hidden border border-gray-800 h-40 sm:h-44 flex items-end p-5 sm:p-6 shadow-2xl bg-cover bg-center"
             style={{
               backgroundImage: apariencia.portadaUrl
                 ? `url(${apariencia.portadaUrl})`
@@ -340,40 +414,40 @@ export default function DashboardClient({
           >
             <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/30" />
 
-            <div className="absolute top-3.5 right-3.5 flex items-center gap-2 z-10">
+            <div className="absolute top-3 right-3 flex items-center gap-2 z-10">
               <button
                 type="button"
                 onClick={() => setModalBanner(true)}
-                className="bg-black/70 hover:bg-black border border-gray-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="bg-black/70 hover:bg-black border border-gray-700 text-white px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <ImageIcon className="w-3.5 h-3.5 text-[#EAB308]" /> {tr('personalizar')}
+                <ImageIcon className="w-3.5 h-3.5 text-[#D4EE36]" /> {tr('personalizar')}
               </button>
               <button
                 type="button"
                 onClick={() => setMostrarBanner(false)}
-                className="bg-black/70 hover:bg-black border border-gray-700 text-gray-300 hover:text-white px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="bg-black/70 hover:bg-black border border-gray-700 text-gray-300 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <EyeOff className="w-3.5 h-3.5" /> {tr('ocultar')}
               </button>
             </div>
 
-            <div className="relative z-10 flex items-center gap-4">
+            <div className="relative z-10 flex items-center gap-3.5 sm:gap-4">
               {apariencia.logoUrl ? (
                 <img
                   src={apariencia.logoUrl}
                   alt="Logo"
-                  className="w-12 h-12 rounded-xl object-cover bg-white shadow-lg border-2 border-[#EAB308]"
+                  className="w-12 h-12 rounded-xl object-cover bg-white shadow-lg border-2 border-[#D4EE36] flex-shrink-0"
                 />
               ) : (
-                <div className="w-12 h-12 rounded-xl bg-white text-black font-black text-base flex items-center justify-center shadow-lg border-2 border-[#EAB308]">
+                <div className="w-12 h-12 rounded-xl bg-white text-black font-black text-base flex items-center justify-center shadow-lg border-2 border-[#D4EE36] flex-shrink-0">
                   MB
                 </div>
               )}
               <div>
-                <div className="text-[10px] font-extrabold tracking-widest uppercase text-[#EAB308]">
+                <div className="text-[10px] font-extrabold tracking-widest uppercase text-[#D4EE36] leading-snug">
                   {subtituloEstudio}
                 </div>
-                <div className="text-2xl font-extrabold text-white tracking-tight">
+                <div className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
                   {nombreEstudio}
                 </div>
               </div>
@@ -386,18 +460,20 @@ export default function DashboardClient({
               onClick={() => setMostrarBanner(true)}
               className="bg-[#1A1A1A] hover:bg-gray-800 border border-gray-800 text-gray-300 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5 text-[#EAB308]" /> {tr('mostrarPortada')}
+              <Eye className="w-3.5 h-3.5 text-[#D4EE36]" /> {tr('mostrarPortada')}
             </button>
           </div>
         )}
 
         {/* CABECERA PANEL DE CONTROL */}
-        <div className="flex flex-wrap justify-between items-center gap-4">
-          <h1 className="text-3xl font-extrabold text-white tracking-tight">
-            {tr('panelControl')} · {titularEstudio}
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+            {tr('panelControl')} ·{' '}
+            <span className="sm:hidden">{primerNombreTitular}</span>
+            <span className="hidden sm:inline">{titularEstudio}</span>
           </h1>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between sm:justify-end gap-2.5">
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-1 inline-flex items-center gap-1">
               {(['USD', 'ARS'] as const).map((m) => (
                 <button
@@ -406,7 +482,7 @@ export default function DashboardClient({
                   onClick={() => setMoneda(m)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                     moneda === m
-                      ? 'bg-[#EAB308] text-black'
+                      ? 'bg-[#D4EE36] text-black'
                       : 'text-gray-400 hover:text-white'
                   }`}
                 >
@@ -415,44 +491,50 @@ export default function DashboardClient({
               ))}
             </div>
 
-            <Link
-              href="/proyectos"
-              className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)]"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" /> {tr('nuevoProyecto')}
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setTareaEditando(null);
-                setModalTarea(true);
-              }}
-              className="bg-[#1A1A1A] hover:bg-gray-800 border border-gray-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> {tr('nuevaTarea')}
-            </button>
+            <div className="hidden sm:flex items-center gap-2">
+              <Link
+                href="/proyectos"
+                className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)]"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" /> {tr('nuevoProyecto')}
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  setTareaEditando(null);
+                  setModalTarea(true);
+                }}
+                className="bg-[#1A1A1A] hover:bg-gray-800 border border-gray-800 text-white px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> {tr('nuevaTarea')}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* 4 TARJETAS KPI */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* 4 TARJETAS KPI (2x2 EN MÓVIL, 4 COLUMNAS EN DESKTOP) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <Link
             href="/proyectos"
-            className="bg-[#1A1A1A] hover:bg-[#202020] border border-[#EAB308]/50 rounded-2xl p-5 shadow-xl transition-colors"
+            className="bg-[#1A1A1A] hover:bg-[#202020] border border-[#D4EE36]/50 rounded-2xl p-4 sm:p-5 shadow-xl transition-colors"
           >
             <div className="text-xs font-semibold text-gray-400">{tr('proyectosActivos')}</div>
-            <div className="text-3xl font-black text-white mt-1.5">{proyectosActivos.length}</div>
-            <div className="text-xs font-bold text-[#EAB308] mt-1">
+            <div className="text-2xl sm:text-3xl font-black text-white mt-1.5">
+              {proyectosActivos.length}
+            </div>
+            <div className="text-xs font-bold text-[#D4EE36] mt-1">
               {totalM2.toLocaleString('es-AR')} m²
             </div>
           </Link>
 
           <Link
             href="/tareas"
-            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-5 shadow-xl transition-colors"
+            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl transition-colors"
           >
             <div className="text-xs font-semibold text-gray-400">{tr('tareasPendientes')}</div>
-            <div className="text-3xl font-extrabold text-white mt-1.5">{statsTareas.pendientes}</div>
+            <div className="text-2xl sm:text-3xl font-extrabold text-white mt-1.5">
+              {statsTareas.pendientes}
+            </div>
             <div className="text-xs text-gray-400 mt-1">
               {statsTareas.atrasadas} {tr('atrasadas')}
             </div>
@@ -460,26 +542,26 @@ export default function DashboardClient({
 
           <Link
             href="/finanzas"
-            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-5 shadow-xl transition-colors"
+            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl transition-colors"
           >
             <div className="text-xs font-semibold text-gray-400">
               {tr('cobrado')} ({moneda})
             </div>
-            <div className="text-3xl font-extrabold text-white mt-1.5">
+            <div className="text-xl sm:text-3xl font-extrabold text-white mt-1.5 truncate">
               {moneda} $
               {finanzasResumen.ingresos.toLocaleString('es-AR', { maximumFractionDigits: 0 })}
             </div>
-            <div className="text-xs text-gray-400 mt-1">{tr('honorarios')}</div>
+            <div className="text-xs text-gray-400 mt-1">Ingresos completados</div>
           </Link>
 
           <Link
             href="/finanzas"
-            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-5 shadow-xl transition-colors"
+            className="bg-[#1A1A1A] hover:bg-[#202020] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl transition-colors"
           >
             <div className="text-xs font-semibold text-gray-400">
               {tr('porCobrar')} ({moneda})
             </div>
-            <div className="text-3xl font-extrabold text-white mt-1.5">
+            <div className="text-xl sm:text-3xl font-extrabold text-white mt-1.5 truncate">
               {moneda} $
               {finanzasResumen.pendientes.toLocaleString('es-AR', { maximumFractionDigits: 0 })}
             </div>
@@ -488,25 +570,29 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 2. PROYECTOS EN CURSO + NOTAS RÁPIDAS Y RECORDATORIOS (ARRIBA DE LOS GRÁFICOS) */}
-      <div className="space-y-6">
-        {/* PROYECTOS EN CURSO */}
-        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-6 shadow-xl">
-          <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
-            <div className="flex items-center gap-2.5">
-              <Compass className="w-4 h-4 text-[#EAB308]" />
-              <h2 className="text-base font-bold text-white">{tr('proyectosEnCurso')}</h2>
+      {/* 2. PROYECTOS EN CURSO + NOTAS RÁPIDAS Y RECORDATORIOS */}
+      <div className="space-y-4 sm:space-y-6">
+        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <Compass className="w-4 h-4 text-[#D4EE36]" />
+              <h2 className="text-sm sm:text-base font-bold text-white">
+                {tr('proyectosEnCurso')}
+              </h2>
               <span className="text-xs font-semibold text-gray-400">
                 ({proyectosActivos.length} {tr('activos').toLowerCase()})
               </span>
             </div>
 
-            <Link href="/proyectos" className="text-xs font-bold text-gray-300 hover:text-[#EAB308]">
+            <Link
+              href="/proyectos"
+              className="text-xs font-bold text-gray-300 hover:text-[#D4EE36]"
+            >
               {tr('verTodosProyectos')} ({proyectos.length}) →
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {proyectosActivos.map((p) => (
               <div
                 key={p.id}
@@ -524,7 +610,7 @@ export default function DashboardClient({
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
 
                     <label className="absolute top-2.5 right-2.5 bg-black/70 hover:bg-black border border-gray-700 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer">
-                      <ImageIcon className="w-3 h-3 text-[#EAB308]" /> {tr('portada')}
+                      <ImageIcon className="w-3 h-3 text-[#D4EE36]" /> {tr('portada')}
                       <input
                         type="file"
                         accept="image/*"
@@ -533,7 +619,7 @@ export default function DashboardClient({
                       />
                     </label>
 
-                    <span className="absolute bottom-2.5 left-2.5 bg-[#EAB308] text-black px-2 py-0.5 rounded text-[10px] font-extrabold">
+                    <span className="absolute bottom-2.5 left-2.5 bg-[#D4EE36] text-black px-2 py-0.5 rounded text-[10px] font-extrabold">
                       {p.codigo}
                     </span>
                   </div>
@@ -560,7 +646,7 @@ export default function DashboardClient({
                   </span>
                   <Link
                     href={`/proyectos/${encodeURIComponent(p.codigo)}`}
-                    className="w-6 h-6 rounded-full bg-[#1A1A1A] hover:bg-[#EAB308] text-gray-300 hover:text-black flex items-center justify-center transition-colors flex-shrink-0"
+                    className="w-6 h-6 rounded-full bg-[#1A1A1A] hover:bg-[#D4EE36] text-gray-300 hover:text-black flex items-center justify-center transition-colors flex-shrink-0"
                   >
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
@@ -570,19 +656,19 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* NOTAS RÁPIDAS Y RECORDATORIOS (ANCHO COMPLETO DEBAJO DE PROYECTOS EN CURSO) */}
-        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-5 shadow-xl">
+        {/* NOTAS RÁPIDAS Y RECORDATORIOS */}
+        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <StickyNote className="w-4 h-4 text-[#EAB308]" />
+              <StickyNote className="w-4 h-4 text-[#D4EE36]" />
               {tr('notasRapidas')}
             </h2>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3">
               <span className="text-[11px] text-gray-400">Guardado automático</span>
               <button
                 type="button"
                 onClick={convertirNotaEnTarea}
-                className="text-xs font-bold text-[#EAB308] hover:underline cursor-pointer"
+                className="text-xs font-bold text-[#D4EE36] hover:underline cursor-pointer"
               >
                 {tr('convertirTarea')}
               </button>
@@ -599,106 +685,182 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 3. GRÁFICOS, AGENDA Y TAREAS */}
+      {/* 3. BALANCE FINANCIERO Y EVOLUCIÓN + DISTRIBUCIÓN DE PROYECTOS + AGENDA Y TAREAS */}
       <div className="space-y-6">
-        {/* FINANZAS + ESTADO DE PROYECTOS Y ENTREGAS */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* FINANZAS */}
-          <div className="lg:col-span-7 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <CircleDollarSign className="w-4 h-4 text-[#EAB308]" />
-                  {tr('finanzas')} ({moneda})
-                </h2>
+        {/* BALANCE FINANCIERO Y EVOLUCIÓN */}
+        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <CircleDollarSign className="w-4 h-4 text-[#D4EE36]" />
+              Balance Financiero y Evolución ({moneda})
+            </h2>
 
-                <div className="bg-[#121212] border border-gray-800 rounded-xl p-1 inline-flex items-center gap-1">
-                  {(['USD', 'ARS'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMoneda(m)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                        moneda === m
-                          ? 'bg-[#EAB308] text-black'
-                          : 'text-gray-400 hover:text-white'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
+            <Link
+              href="/finanzas"
+              className="text-xs font-bold text-gray-300 hover:text-[#D4EE36] inline-flex items-center gap-1"
+            >
+              {tr('abrirFinanzas')} →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
+            {/* TENDENCIA ÚLTIMOS 6 MESES */}
+            <div className="lg:col-span-7 bg-[#141414] border border-gray-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+                  Tendencia últimos 6 meses
+                </span>
+                <div className="flex items-center gap-3 text-[11px] font-semibold">
+                  <span className="inline-flex items-center gap-1.5 text-gray-300">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    Cobrado
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-gray-300">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                    Gastos / Compras
+                  </span>
                 </div>
               </div>
 
-              {/* Gráfico de barras */}
-              <div className="bg-[#141414] border border-gray-800/80 rounded-xl p-5 mb-4">
-                <div className="h-40 flex items-end justify-around gap-6 border-b border-gray-800 pb-3 relative">
-                  {[
-                    { label: tr('ingresos'), val: finanzasResumen.ingresos, color: 'bg-emerald-500' },
-                    { label: tr('pendientes'), val: finanzasResumen.pendientes, color: 'bg-[#EAB308]' },
-                    { label: tr('gastos'), val: finanzasResumen.gastos, color: 'bg-rose-500' },
-                  ].map((bar) => {
-                    const pct =
-                      bar.val > 0 ? Math.max(8, Math.round((bar.val / finanzasResumen.maxVal) * 100)) : 2;
+              <div className="my-2">
+                <div className="h-36 flex items-end justify-between gap-2 border-b border-gray-800 px-2 pb-2 relative">
+                  {finanzasResumen.meses6.map((slot) => {
+                    const hCob =
+                      slot.cobrado > 0
+                        ? Math.max(8, Math.round((slot.cobrado / finanzasResumen.maxSerie6) * 100))
+                        : 3;
+                    const hGas =
+                      slot.gastos > 0
+                        ? Math.max(8, Math.round((slot.gastos / finanzasResumen.maxSerie6) * 100))
+                        : 3;
                     return (
-                      <div key={bar.label} className="flex flex-col items-center gap-2 w-24 h-full justify-end">
-                        <span className="text-xs font-bold text-gray-200">
-                          {bar.val.toLocaleString('es-AR', { maximumFractionDigits: 0 })}
-                        </span>
-                        <div
-                          className={`w-12 rounded-t-lg transition-all ${bar.color}`}
-                          style={{ height: `${pct}%` }}
-                        />
+                      <div
+                        key={slot.ym}
+                        className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                      >
+                        <div className="flex items-end gap-1 h-full w-full justify-center">
+                          <div
+                            title={`Cobrado ${slot.label}: ${moneda} $${slot.cobrado.toLocaleString('es-AR')}`}
+                            style={{ height: `${hCob}%` }}
+                            className="w-2.5 sm:w-3.5 rounded-t bg-emerald-400 transition-all"
+                          />
+                          <div
+                            title={`Gastos ${slot.label}: ${moneda} $${slot.gastos.toLocaleString('es-AR')}`}
+                            style={{ height: `${hGas}%` }}
+                            className="w-2.5 sm:w-3.5 rounded-t bg-rose-500 transition-all"
+                          />
+                        </div>
                       </div>
                     );
                   })}
                 </div>
-                <div className="flex justify-around text-xs font-semibold text-gray-400 pt-2.5">
-                  <span>{tr('ingresos')}</span>
-                  <span>{tr('pendientes')}</span>
-                  <span>{tr('gastos')}</span>
+                <div className="flex justify-between px-2 pt-2 text-[10px] font-semibold text-gray-400">
+                  {finanzasResumen.meses6.map((slot) => (
+                    <span key={slot.ym} className="flex-1 text-center">
+                      {slot.label}
+                    </span>
+                  ))}
                 </div>
               </div>
 
-              {/* Resumen numérico */}
-              <div className="bg-[#141414] border border-gray-800/80 rounded-xl p-4 space-y-2 text-xs">
+              {!finanzasResumen.hayMovimientos6Meses && (
+                <p className="text-[11px] text-gray-400 text-center mt-2">
+                  Todavía no hay movimientos fechados en los últimos 6 meses en esta moneda.
+                </p>
+              )}
+            </div>
+
+            {/* COMPARATIVA GENERAL */}
+            <div className="lg:col-span-5 bg-[#141414] border border-gray-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
+              <div className="flex justify-between items-center mb-3">
+                <span className="text-xs font-bold text-white">Comparativa general</span>
+                <span
+                  className={`text-xs font-extrabold ${
+                    finanzasResumen.neto < 0 ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  Neto: {finanzasResumen.neto < 0 ? '-' : ''}
+                  {moneda} $
+                  {Math.abs(finanzasResumen.neto).toLocaleString('es-AR', {
+                    maximumFractionDigits: 0,
+                  })}
+                </span>
+              </div>
+
+              <div className="h-32 flex items-end justify-around gap-4 border-b border-gray-800 pb-2.5">
+                {[
+                  { label: tr('cobrado'), val: finanzasResumen.ingresos, color: 'bg-emerald-400' },
+                  { label: tr('porCobrar'), val: finanzasResumen.pendientes, color: 'bg-[#D4EE36]' },
+                  { label: tr('gastos'), val: finanzasResumen.gastos, color: 'bg-rose-500' },
+                ].map((bar) => {
+                  const pct =
+                    bar.val > 0
+                      ? Math.max(8, Math.round((bar.val / finanzasResumen.maxVal) * 100))
+                      : 3;
+                  return (
+                    <div
+                      key={bar.label}
+                      className="flex flex-col items-center gap-1.5 w-20 h-full justify-end"
+                    >
+                      <span className="text-[11px] font-bold text-gray-200">
+                        {bar.val.toLocaleString('es-AR', { maximumFractionDigits: 0 })}
+                      </span>
+                      <div
+                        className={`w-10 rounded-t-lg transition-all ${bar.color}`}
+                        style={{ height: `${pct}%` }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex justify-around text-[11px] font-semibold text-gray-400 pt-2 mb-3">
+                <span>{tr('cobrado')}</span>
+                <span>{tr('porCobrar')}</span>
+                <span>{tr('gastos')}</span>
+              </div>
+
+              <div className="space-y-1.5 text-xs pt-2 border-t border-gray-800/80">
                 <div className="flex justify-between">
-                  <span className="text-gray-400">{tr('ingresosCobrados')}</span>
+                  <span className="text-gray-400">Ingresos cobrados</span>
                   <span className="font-bold text-emerald-400">
                     {moneda} ${finanzasResumen.ingresos.toLocaleString('es-AR')}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">{tr('pendientesCobro')}</span>
-                  <span className="font-bold text-[#EAB308]">
+                  <span className="text-gray-400">Por cobrar (incl. honorarios)</span>
+                  <span className="font-bold text-[#D4EE36]">
                     {moneda} ${finanzasResumen.pendientes.toLocaleString('es-AR')}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-400">{tr('gastosPeriodo')}</span>
+                  <span className="text-gray-400">Gastos y compras</span>
                   <span className="font-bold text-rose-400">
                     {moneda} ${finanzasResumen.gastos.toLocaleString('es-AR')}
                   </span>
                 </div>
               </div>
             </div>
-
-            <Link
-              href="/finanzas"
-              className="mt-4 pt-3 border-t border-gray-800/80 flex justify-between items-center text-xs font-bold text-gray-300 hover:text-[#EAB308]"
-            >
-              <span>{tr('abrirFinanzas')}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
           </div>
+        </div>
 
-          {/* ESTADO DE PROYECTOS Y ENTREGAS */}
-          <div className="lg:col-span-5 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+        {/* DISTRIBUCIÓN DE PROYECTOS + SUPERFICIE Y AVANCE POR ETAPA */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* DISTRIBUCIÓN DE PROYECTOS */}
+          <div className="lg:col-span-6 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col justify-between">
             <div>
-              <h2 className="text-sm font-bold text-white mb-5">{tr('estadoProyectos')}</h2>
+              <div className="flex justify-between items-center mb-5">
+                <h2 className="text-sm font-bold text-white">Distribución de Proyectos</h2>
+                <Link
+                  href="/proyectos"
+                  className="text-xs font-bold text-gray-300 hover:text-[#D4EE36]"
+                >
+                  {tr('abrirProyectos')}
+                </Link>
+              </div>
 
-              <div className="flex items-center gap-6 mb-6">
-                <div className="relative w-28 h-28 flex-shrink-0">
+              <div className="flex flex-col sm:flex-row items-center gap-6 mb-6">
+                <div className="relative w-32 h-32 flex-shrink-0">
                   <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
                     <circle
                       cx="18"
@@ -706,44 +868,78 @@ export default function DashboardClient({
                       r="14"
                       fill="none"
                       stroke="#2a2a2a"
-                      strokeWidth="4"
+                      strokeWidth="3.8"
                     />
                     <circle
                       cx="18"
                       cy="18"
                       r="14"
                       fill="none"
-                      stroke="#64748b"
-                      strokeWidth="4"
-                      strokeDasharray="88 100"
+                      stroke="#38bdf8"
+                      strokeWidth="3.8"
+                      strokeDasharray={`${Math.max(12, proyectosPorEstado.pctDiseno)} 100`}
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-xl font-extrabold text-white">
+                    <span className="text-2xl font-extrabold text-white">
                       {proyectosPorEstado.total}
                     </span>
-                    <span className="text-[10px] text-gray-400">{tr('activos')}</span>
+                    <span className="text-[11px] text-gray-400">{tr('activos')}</span>
                   </div>
                 </div>
 
-                <div className="flex-1 space-y-2.5 text-xs">
-                  <div className="flex justify-between items-center">
-                    <span className="inline-flex items-center gap-2 text-gray-300">
-                      <span className="w-2 h-2 rounded-full bg-[#EAB308]" /> {tr('ejecucionObra')}
-                    </span>
-                    <span className="font-bold text-white">{proyectosPorEstado.obra}</span>
+                <div className="w-full flex-1 space-y-3 text-xs">
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="inline-flex items-center gap-2 text-gray-200 font-semibold">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#D4EE36]" />{' '}
+                        {tr('ejecucionObra')}
+                      </span>
+                      <span className="font-bold text-white">
+                        {proyectosPorEstado.obra} ({proyectosPorEstado.pctObra}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#D4EE36] rounded-full"
+                        style={{ width: `${proyectosPorEstado.pctObra}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="inline-flex items-center gap-2 text-gray-300">
-                      <span className="w-2 h-2 rounded-full bg-slate-400" /> {tr('enDiseno')}
-                    </span>
-                    <span className="font-bold text-white">{proyectosPorEstado.diseno}</span>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="inline-flex items-center gap-2 text-gray-200 font-semibold">
+                        <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> {tr('enDiseno')}
+                      </span>
+                      <span className="font-bold text-white">
+                        {proyectosPorEstado.diseno} ({proyectosPorEstado.pctDiseno}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-sky-400 rounded-full"
+                        style={{ width: `${proyectosPorEstado.pctDiseno}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="flex justify-between items-center">
-                    <span className="inline-flex items-center gap-2 text-gray-300">
-                      <span className="w-2 h-2 rounded-full bg-gray-400" /> {tr('presupuesto')}
-                    </span>
-                    <span className="font-bold text-white">{proyectosPorEstado.presupuesto}</span>
+
+                  <div>
+                    <div className="flex justify-between items-center mb-1">
+                      <span className="inline-flex items-center gap-2 text-gray-200 font-semibold">
+                        <span className="w-2.5 h-2.5 rounded-full bg-gray-400" />{' '}
+                        Presupuesto / Otros
+                      </span>
+                      <span className="font-bold text-white">
+                        {proyectosPorEstado.presupuesto} ({proyectosPorEstado.pctPresupuesto}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gray-400 rounded-full"
+                        style={{ width: `${proyectosPorEstado.pctPresupuesto}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -751,48 +947,110 @@ export default function DashboardClient({
               <div className="flex justify-between items-center text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-3">
                 <span>{tr('seguimientoTareas')}</span>
                 <span>
-                  {statsTareas.total} {tr('totales')}
+                  {statsTareas.completadas}/{statsTareas.total} ({statsTareas.pctCompletadas}%)
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="bg-[#121212] border border-gray-800 rounded-xl px-3.5 py-2.5 flex justify-between items-center text-xs">
-                  <span className="text-gray-300">{tr('atrasada')}s</span>
-                  <span className="font-bold text-white">{statsTareas.atrasadas}</span>
+                  <span className="text-rose-400 font-semibold">Atrasadas</span>
+                  <span className="font-extrabold text-white">{statsTareas.atrasadas}</span>
                 </div>
                 <div className="bg-[#121212] border border-gray-800 rounded-xl px-3.5 py-2.5 flex justify-between items-center text-xs">
-                  <span className="text-gray-300">{tr('enCurso')}</span>
-                  <span className="font-bold text-white">{statsTareas.enCurso}</span>
+                  <span className="text-sky-400 font-semibold">{tr('enCurso')}</span>
+                  <span className="font-extrabold text-white">{statsTareas.enCurso}</span>
                 </div>
                 <div className="bg-[#121212] border border-gray-800 rounded-xl px-3.5 py-2.5 flex justify-between items-center text-xs">
-                  <span className="text-gray-300">{tr('porRealizar')}</span>
-                  <span className="font-bold text-white">{statsTareas.porRealizar}</span>
+                  <span className="text-gray-300 font-semibold">Por hacer</span>
+                  <span className="font-extrabold text-white">{statsTareas.porRealizar}</span>
                 </div>
                 <div className="bg-[#121212] border border-gray-800 rounded-xl px-3.5 py-2.5 flex justify-between items-center text-xs">
-                  <span className="text-gray-300">{tr('completadas')}</span>
-                  <span className="font-bold text-white">{statsTareas.completadas}</span>
+                  <span className="text-emerald-400 font-semibold">Listas</span>
+                  <span className="font-extrabold text-white">{statsTareas.completadas}</span>
                 </div>
               </div>
             </div>
+          </div>
 
-            <Link
-              href="/proyectos"
-              className="mt-4 pt-3 border-t border-gray-800/80 text-xs font-bold text-gray-300 hover:text-[#EAB308]"
-            >
-              {tr('abrirProyectos')}
-            </Link>
+          {/* SUPERFICIE Y AVANCE POR ETAPA */}
+          <div className="lg:col-span-6 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col justify-between">
+            <div>
+              <div className="flex justify-between items-center mb-5">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#D4EE36]" />
+                  Superficie y Avance por Etapa
+                </h2>
+                <span className="text-xs font-extrabold text-[#D4EE36]">
+                  {totalM2.toLocaleString('es-AR')} m²
+                </span>
+              </div>
+
+              {avancePorEtapa.grupos.length === 0 ? (
+                <p className="text-xs text-gray-400 py-8 text-center">
+                  No hay proyectos activos en etapas todavía.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {avancePorEtapa.grupos.map((g) => {
+                    const anchoPct = Math.max(
+                      12,
+                      Math.round((g.cantidad / avancePorEtapa.maxCant) * 100)
+                    );
+                    return (
+                      <div key={g.etapa}>
+                        <div className="flex justify-between items-center text-xs mb-1.5">
+                          <span className="font-bold text-white">{g.etapa}</span>
+                          <span className="text-gray-400">
+                            {g.cantidad} {g.cantidad === 1 ? 'proy.' : 'proys.'} ·{' '}
+                            <strong className="text-white">
+                              {g.m2.toLocaleString('es-AR')} m²
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="h-2 bg-gray-800 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#D4EE36] rounded-full"
+                            style={{ width: `${anchoPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 pt-3 border-t border-gray-800/80 flex justify-between items-center text-xs">
+              <span className="text-gray-400">
+                {avancePorEtapa.grupos.length}{' '}
+                {avancePorEtapa.grupos.length === 1
+                  ? 'etapa activa con proyectos'
+                  : 'etapas activas con proyectos'}
+              </span>
+              <Link
+                href="/proyectos"
+                className="font-bold text-gray-200 hover:text-[#D4EE36]"
+              >
+                Ver tablero Kanban →
+              </Link>
+            </div>
           </div>
         </div>
 
         {/* AGENDA DE LA SEMANA + TAREAS PENDIENTES */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* AGENDA DE LA SEMANA */}
-          <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+          <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-start gap-2 mb-4">
                 <div>
-                  <h2 className="text-sm font-bold text-white">{tr('agendaSemana')}</h2>
-                  <div className="text-[11px] text-gray-400 mt-0.5">{semanaActual.rango}</div>
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                    <CalendarIcon className="w-4 h-4 text-[#D4EE36]" />
+                    {tr('agendaSemana')}
+                  </h2>
+                  <div className="text-[11px] text-gray-400 mt-0.5">
+                    {semanaActual.rango} · {semanaActual.totalSemana} actividad(es)
+                  </div>
                 </div>
 
                 <div className="inline-flex items-center gap-1 bg-[#121212] border border-gray-800 rounded-xl px-1.5 py-1 text-xs">
@@ -831,9 +1089,9 @@ export default function DashboardClient({
                       key={d.iso}
                       type="button"
                       onClick={() => setFechaSeleccionada(d.iso)}
-                      className={`rounded-xl py-2 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer border ${
+                      className={`rounded-xl py-2.5 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer border ${
                         seleccionado
-                          ? 'bg-[#EAB308] text-black border-[#EAB308] shadow'
+                          ? 'bg-[#D4EE36] text-black border-[#D4EE36] shadow'
                           : 'bg-[#121212] text-gray-300 border-gray-800 hover:border-gray-700'
                       }`}
                     >
@@ -863,7 +1121,7 @@ export default function DashboardClient({
                         <span className="font-bold text-white truncate">
                           {v.titulo || v.motivo || 'Visita'}
                         </span>
-                        <span className="text-[#EAB308] font-semibold flex-shrink-0">
+                        <span className="text-[#D4EE36] font-semibold flex-shrink-0">
                           {v.hora || v.horario || '—'}
                         </span>
                       </div>
@@ -874,24 +1132,25 @@ export default function DashboardClient({
             </div>
 
             <Link
-              href="/visitas"
-              className="mt-4 pt-3 border-t border-gray-800/80 text-xs font-bold text-[#EAB308] hover:underline"
+              href="/agenda"
+              className="mt-4 pt-3 border-t border-gray-800/80 text-xs font-bold text-gray-200 hover:text-[#D4EE36]"
             >
-              {tr('abrirVisitas')}
+              Abrir agenda →
             </Link>
           </div>
 
           {/* TAREAS PENDIENTES */}
-          <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+          <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <CheckSquare className="w-4 h-4 text-[#D4EE36]" />
                   {tr('tareasPendientes')}
                   <span className="px-2 py-0.5 rounded-md bg-gray-800 text-xs text-gray-200">
                     {statsTareas.pendientes}
                   </span>
                 </h2>
-                <Link href="/tareas" className="text-xs text-gray-300 hover:text-[#EAB308]">
+                <Link href="/tareas" className="text-xs text-gray-300 hover:text-[#D4EE36]">
                   {tr('abrirTareas')}
                 </Link>
               </div>
@@ -923,9 +1182,9 @@ export default function DashboardClient({
                               e.stopPropagation();
                               toggleCompletarTarea(t);
                             }}
-                            className="mt-0.5 w-4 h-4 rounded border border-gray-600 hover:border-[#EAB308] flex items-center justify-center flex-shrink-0 cursor-pointer"
+                            className="mt-0.5 w-4 h-4 rounded border border-gray-600 hover:border-[#D4EE36] flex items-center justify-center flex-shrink-0 cursor-pointer"
                           >
-                            <Check className="w-2.5 h-2.5 opacity-0 hover:opacity-100 text-[#EAB308]" />
+                            <Check className="w-2.5 h-2.5 opacity-0 hover:opacity-100 text-[#D4EE36]" />
                           </button>
                           <div>
                             <div className="text-xs font-bold text-white leading-snug">
@@ -946,7 +1205,7 @@ export default function DashboardClient({
                               {tr('atrasada')}
                             </span>
                           )}
-                          <span className="text-[10px] font-semibold text-gray-400">
+                          <span className="hidden sm:inline text-[10px] font-semibold text-gray-400">
                             {t.prioridad || 'Media'}
                           </span>
                         </div>
@@ -963,7 +1222,7 @@ export default function DashboardClient({
                 setTareaEditando(null);
                 setModalTarea(true);
               }}
-              className="mt-4 pt-3 border-t border-gray-800/80 text-left text-xs font-bold text-gray-300 hover:text-[#EAB308] cursor-pointer"
+              className="mt-4 pt-3 border-t border-gray-800/80 text-left text-xs font-bold text-gray-300 hover:text-[#D4EE36] cursor-pointer"
             >
               + {tr('nuevaTarea')}
             </button>
@@ -972,12 +1231,12 @@ export default function DashboardClient({
       </div>
 
       {/* 4. PIE DE PÁGINA */}
-      <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl px-5 py-3.5 flex flex-wrap justify-between items-center gap-3 text-xs text-gray-400">
+      <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl px-5 py-4 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-gray-400 text-center">
         <span className="inline-flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#EAB308]" /> {tr('bovedaPrivada')}
+          <ShieldCheck className="w-4 h-4 text-[#D4EE36]" /> {tr('bovedaPrivada')}
         </span>
         <span>
-          {tr('appCreadaPor')} <strong className="text-[#EAB308]">claridadyaccion.com</strong>
+          App creada por <strong className="text-[#D4EE36]">Alejandro Fego</strong>
         </span>
       </div>
 
@@ -1019,7 +1278,7 @@ export default function DashboardClient({
       />
 
       {toast && (
-        <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-50">
+        <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-50">
           <CheckCircle2 className="w-5 h-5 text-emerald-400" />
           <span className="text-sm font-semibold text-white">{toast}</span>
         </div>
