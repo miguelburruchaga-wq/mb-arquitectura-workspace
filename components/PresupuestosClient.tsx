@@ -35,6 +35,7 @@ import {
   Eye,
   Bell,
   Volume2,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 export const ESTADOS_PRESUPUESTO = [
@@ -183,6 +184,12 @@ export default function PresupuestosClient({
   const [filtroPrioridad, setFiltroPrioridad] = useState('Todas');
   const [filtroAsignado, setFiltroAsignado] = useState('Todos');
 
+  // Controles móviles
+  const [menuPestanasMovil, setMenuPestanasMovil] = useState(false);
+  const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
+  const [paginaMovil, setPaginaMovil] = useState(1);
+  const [filasPorPaginaMovil, setFilasPorPaginaMovil] = useState(10);
+
   const [escalaCrono, setEscalaCrono] = useState<
     'Semana' | 'Mes' | 'Trimestre' | 'Semestre' | 'Año'
   >('Semestre');
@@ -277,7 +284,6 @@ export default function PresupuestosClient({
     return () => clearInterval(timer);
   }, [presupuestos]);
 
-  // Bucle sonoro continuo + notificación de Windows por encima de cualquier ventana
   useEffect(() => {
     if (!alarmaSonando) return;
 
@@ -507,6 +513,24 @@ export default function PresupuestosClient({
     }
   };
 
+  // 4 KPI superiores: Pendientes, En Proceso, Enviado, Aceptado
+  const kpisPresupuestos = useMemo(() => {
+    let pendientes = 0;
+    let enProceso = 0;
+    let enviado = 0;
+    let aceptado = 0;
+
+    for (const p of presupuestos) {
+      const est = String(p.estado || 'Pendiente').trim();
+      if (est === 'Pendiente') pendientes++;
+      else if (est === 'En proceso') enProceso++;
+      else if (est === 'Enviado') enviado++;
+      else if (est === 'Aceptado') aceptado++;
+    }
+
+    return { pendientes, enProceso, enviado, aceptado };
+  }, [presupuestos]);
+
   const filtrados = useMemo(() => {
     return presupuestos.filter((p) => {
       const q = busqueda.trim().toLowerCase();
@@ -522,6 +546,16 @@ export default function PresupuestosClient({
       return true;
     });
   }, [presupuestos, busqueda, filtroEstado, filtroPrioridad, filtroAsignado]);
+
+  const totalPaginasMovil = Math.max(1, Math.ceil(filtrados.length / filasPorPaginaMovil));
+  const paginaSeguraMovil = Math.min(paginaMovil, totalPaginasMovil);
+  const inicioIdxMovil = (paginaSeguraMovil - 1) * filasPorPaginaMovil;
+  const paginadosMovil = filtrados.slice(inicioIdxMovil, inicioIdxMovil + filasPorPaginaMovil);
+
+  const filtrosActivosCount =
+    (filtroEstado !== 'Todos' ? 1 : 0) +
+    (filtroPrioridad !== 'Todas' ? 1 : 0) +
+    (filtroAsignado !== 'Todos' ? 1 : 0);
 
   const cronoData = useMemo(() => {
     const hoy = new Date();
@@ -599,9 +633,15 @@ export default function PresupuestosClient({
     [clientes, clienteId]
   );
 
+  const toggleFiltroKpi = (estadoTarget: string) => {
+    setFiltroEstado((prev) => (prev === estadoTarget ? 'Todos' : estadoTarget));
+    setPaginaMovil(1);
+  };
+
   return (
-    <div className="min-h-screen text-white p-8 font-sans">
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
+      {/* CABECERA */}
+      <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Presupuestos</h1>
           <p className="text-xs text-gray-400 mt-1">
@@ -612,13 +652,344 @@ export default function PresupuestosClient({
         <button
           type="button"
           onClick={abrirNuevo}
-          className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg"
+          className="hidden md:inline-flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer shadow-lg"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo presupuesto
         </button>
       </div>
 
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
+      {/* 4 TARJETAS KPI (PENDIENTES, EN PROCESO, ENVIADO, ACEPTADO) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+        <button
+          type="button"
+          onClick={() => toggleFiltroKpi('Pendiente')}
+          className={`text-left bg-[#181818] border rounded-2xl p-4 transition-colors cursor-pointer ${
+            filtroEstado === 'Pendiente'
+              ? 'border-[#D4EE36]'
+              : 'border-white/10 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs text-gray-400">Pendientes</div>
+          <div className="text-2xl font-extrabold text-[#EAB308] mt-1">
+            {kpisPresupuestos.pendientes}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleFiltroKpi('En proceso')}
+          className={`text-left bg-[#181818] border rounded-2xl p-4 transition-colors cursor-pointer ${
+            filtroEstado === 'En proceso'
+              ? 'border-[#D4EE36]'
+              : 'border-white/10 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs text-gray-400">En Proceso</div>
+          <div className="text-2xl font-extrabold text-cyan-400 mt-1">
+            {kpisPresupuestos.enProceso}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleFiltroKpi('Enviado')}
+          className={`text-left bg-[#181818] border rounded-2xl p-4 transition-colors cursor-pointer ${
+            filtroEstado === 'Enviado'
+              ? 'border-[#D4EE36]'
+              : 'border-white/10 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs text-gray-400">Enviado</div>
+          <div className="text-2xl font-extrabold text-[#D4EE36] mt-1">
+            {kpisPresupuestos.enviado}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleFiltroKpi('Aceptado')}
+          className={`text-left bg-[#181818] border rounded-2xl p-4 transition-colors cursor-pointer ${
+            filtroEstado === 'Aceptado'
+              ? 'border-[#D4EE36]'
+              : 'border-white/10 hover:border-white/25'
+          }`}
+        >
+          <div className="text-xs text-gray-400">Aceptado</div>
+          <div className="text-2xl font-extrabold text-emerald-400 mt-1">
+            {kpisPresupuestos.aceptado}
+          </div>
+        </button>
+      </div>
+
+      {/* VISTA MÓVIL NATIVA (< 768px — PESTAÑAS + FILTROS + TARJETAS) */}
+      <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
+        <div className="flex items-center justify-between gap-2 relative">
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-full bg-[#D4EE36]/15 border border-[#D4EE36]/40 text-[#D4EE36] flex items-center justify-center">
+              <List className="w-4 h-4" />
+            </span>
+            <div>
+              <div className="text-xs font-extrabold text-white">
+                {vista === 'kanban'
+                  ? 'Tablero Kanban'
+                  : vista === 'cronograma'
+                  ? 'Cronograma'
+                  : 'Lista'}
+              </div>
+              <div className="text-[11px] text-gray-400">
+                Pestaña {vista === 'lista' ? 1 : vista === 'kanban' ? 2 : 3} de 3
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMenuPestanasMovil((prev) => !prev)}
+            className="bg-[#D4EE36] text-black px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            Pestañas <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+
+          {menuPestanasMovil && (
+            <div className="absolute right-0 top-11 w-48 bg-[#121212] border border-white/15 rounded-2xl shadow-2xl py-1.5 z-30">
+              {[
+                { id: 'lista', label: '1. Lista' },
+                { id: 'kanban', label: '2. Tablero Kanban' },
+                { id: 'cronograma', label: '3. Cronograma' },
+              ].map((op) => (
+                <button
+                  key={op.id}
+                  type="button"
+                  onClick={() => {
+                    setVista(op.id as any);
+                    setMenuPestanasMovil(false);
+                  }}
+                  className={`w-full px-4 py-2 text-left text-xs font-bold cursor-pointer ${
+                    vista === op.id ? 'text-[#D4EE36] bg-white/5' : 'text-gray-200'
+                  }`}
+                >
+                  {op.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* BUSCADOR + BOTÓN FILTROS */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value);
+                  setPaginaMovil(1);
+                }}
+                placeholder="Buscar presupuesto por código (PRE-2026)..."
+                className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
+                filtrosMovilAbiertos || filtrosActivosCount > 0
+                  ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
+                  : 'bg-[#121212] border-white/10 text-gray-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ''}
+            </button>
+          </div>
+
+          <div className="text-right text-xs text-gray-400">
+            {filtrados.length} {filtrados.length === 1 ? 'presupuesto' : 'presupuestos'}
+          </div>
+        </div>
+
+        {/* PANEL DESPLEGABLE DE FILTROS EN MÓVIL */}
+        {filtrosMovilAbiertos && (
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <select
+              value={filtroEstado}
+              onChange={(e) => {
+                setFiltroEstado(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="Todos">Estado: Todos</option>
+              {ESTADOS_PRESUPUESTO.map((est) => (
+                <option key={est} value={est}>
+                  {est}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filtroPrioridad}
+              onChange={(e) => {
+                setFiltroPrioridad(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="Todas">Prioridad: Todas</option>
+              {PRIORIDADES_PRESUPUESTO.map((pr) => (
+                <option key={pr} value={pr}>
+                  {pr}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filtroAsignado}
+              onChange={(e) => {
+                setFiltroAsignado(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="Todos">Asignado: Todos</option>
+              {equipo.map((m) => (
+                <option key={m.id} value={m.nombre}>
+                  {m.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="flex justify-between items-center text-xs pt-1">
+          <span className="font-extrabold text-white">Presupuestos ({filtrados.length})</span>
+        </div>
+
+        {/* LISTA DE PRESUPUESTOS EN MÓVIL */}
+        <div className="divide-y divide-white/10">
+          {paginadosMovil.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              No hay presupuestos cargados con los filtros actuales.
+            </div>
+          ) : (
+            paginadosMovil.map((p) => {
+              const estStyle = estiloEstado(p.estado || 'Pendiente');
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => abrirEditar(p)}
+                  className="py-3.5 flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-extrabold text-white truncate">{p.titulo}</span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${estStyle.badge}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${estStyle.dot}`} />
+                        {p.estado || 'Pendiente'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-1 leading-snug">
+                      {p.codigo} · {p.cliente_nombre || 'Sin cliente'} · {p.moneda || 'USD'} $
+                      {Number(p.monto_estimado || 0).toLocaleString('es-AR', {
+                        maximumFractionDigits: 2,
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        abrirEditar(p);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                    >
+                      Abrir ficha
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        eliminarPresupuesto(p);
+                      }}
+                      className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* PAGINACIÓN MÓVIL */}
+        <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs text-gray-400">
+          <div className="flex items-center gap-2">
+            <span>
+              Mostrando{' '}
+              <strong className="text-white">
+                {filtrados.length === 0 ? 0 : inicioIdxMovil + 1}–
+                {Math.min(inicioIdxMovil + filasPorPaginaMovil, filtrados.length)}
+              </strong>{' '}
+              de <strong className="text-white">{filtrados.length}</strong>
+            </span>
+            <span>·</span>
+            <span>Filas por página:</span>
+            <select
+              value={filasPorPaginaMovil}
+              onChange={(e) => {
+                setFilasPorPaginaMovil(Number(e.target.value));
+                setPaginaMovil(1);
+              }}
+              className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={paginaSeguraMovil <= 1}
+              onClick={() => setPaginaMovil((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
+            </button>
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
+              Página {paginaSeguraMovil}
+            </span>
+            <button
+              type="button"
+              disabled={paginaSeguraMovil >= totalPaginasMovil}
+              onClick={() => setPaginaMovil((p) => Math.min(totalPaginasMovil, p + 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              Siguiente <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* BOTÓN FLOTANTE + NUEVO PRESUPUESTO ENCIMA DEL DOCK INFERIOR */}
+        <button
+          type="button"
+          onClick={abrirNuevo}
+          className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo presupuesto
+        </button>
+      </div>
+
+      {/* BARRA DE VISTAS DESKTOP */}
+      <div className="hidden md:flex flex-wrap justify-between items-center gap-4 mb-5">
         <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex gap-1">
           {[
             { id: 'lista', label: 'Lista', icon: List },
@@ -646,9 +1017,10 @@ export default function PresupuestosClient({
         </span>
       </div>
 
+      {/* FILTROS DESKTOP */}
       <div
         ref={refBarraFiltros}
-        className="bg-[#242424] border border-white/10 rounded-2xl p-4 mb-6 flex flex-wrap items-center gap-3 relative z-30"
+        className="hidden md:flex bg-[#242424] border border-white/10 rounded-2xl p-4 mb-6 flex-wrap items-center gap-3 relative z-30"
       >
         <div className="relative flex-1 min-w-[220px]">
           <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -771,280 +1143,134 @@ export default function PresupuestosClient({
         </div>
       </div>
 
-      {/* VISTA 1: LISTA */}
-      {vista === 'lista' && (
-        <div className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                  <th className="py-3.5 px-4">PRESUPUESTO / CLIENTE</th>
-                  <th className="py-3.5 px-4">PERSONA ASIGNADA</th>
-                  <th className="py-3.5 px-4">LLEGADA</th>
-                  <th className="py-3.5 px-4">INICIO</th>
-                  <th className="py-3.5 px-4">FECHA LÍMITE</th>
-                  <th className="py-3.5 px-4">PRIORIDAD</th>
-                  <th className="py-3.5 px-4">ESTADO</th>
-                  <th className="py-3.5 px-4 text-right">MONTO / PDF / ACCIONES</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10 text-xs">
-                {filtrados.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-10 text-center text-gray-400">
-                      No hay presupuestos cargados todavía. Tocá &quot;+ Nuevo presupuesto&quot; para
-                      cargar el primero.
-                    </td>
+      {/* CONTENEDOR VISTAS DESKTOP */}
+      <div className="hidden md:block">
+        {/* VISTA 1: LISTA */}
+        {vista === 'lista' && (
+          <div className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    <th className="py-3.5 px-4">PRESUPUESTO / CLIENTE</th>
+                    <th className="py-3.5 px-4">PERSONA ASIGNADA</th>
+                    <th className="py-3.5 px-4">LLEGADA</th>
+                    <th className="py-3.5 px-4">INICIO</th>
+                    <th className="py-3.5 px-4">FECHA LÍMITE</th>
+                    <th className="py-3.5 px-4">PRIORIDAD</th>
+                    <th className="py-3.5 px-4">ESTADO</th>
+                    <th className="py-3.5 px-4 text-right">MONTO / PDF / ACCIONES</th>
                   </tr>
-                ) : (
-                  filtrados.map((p) => {
-                    const estStyle = estiloEstado(p.estado);
-                    const prioStyle = estiloPrioridad(p.prioridad);
-                    const miembro = equipo.find((m) => m.nombre === p.asignado_nombre);
-                    const foto = miembro?.foto_url || p.asignado_foto;
-
-                    return (
-                      <tr
-                        key={p.id}
-                        onClick={() => abrirEditar(p)}
-                        className="hover:bg-white/5 transition-colors cursor-pointer"
-                      >
-                        <td className="py-3.5 px-4">
-                          <div className="font-extrabold text-white flex items-center gap-1.5">
-                            <span className="text-[#EAB308]">{p.codigo}</span>
-                            <span>{p.titulo}</span>
-                            {p.alarma_activa && (
-                              <span
-                                title={`Alarma: ${formatearFechaCorta(p.alarma_fecha)} ${
-                                  p.alarma_hora
-                                }`}
-                              >
-                                <Bell className="w-3.5 h-3.5 text-[#EAB308]" />
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-gray-400">
-                            {p.cliente_nombre || 'Sin cliente'}{' '}
-                            {p.tipologia ? `· ${p.tipologia}` : ''}
-                          </div>
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          {p.asignado_nombre ? (
-                            <div className="inline-flex items-center gap-2">
-                              {foto ? (
-                                <img
-                                  src={foto}
-                                  alt={p.asignado_nombre}
-                                  className="w-7 h-7 rounded-full object-cover border border-white/15"
-                                />
-                              ) : (
-                                <span className="w-7 h-7 rounded-full bg-gray-800 text-white font-extrabold text-[10px] flex items-center justify-center border border-white/15">
-                                  {obtenerIniciales(p.asignado_nombre)}
-                                </span>
-                              )}
-                              <span className="font-semibold text-gray-200">
-                                {p.asignado_nombre}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-gray-400">Sin asignar</span>
-                          )}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-gray-300">
-                          {formatearFechaCorta(p.fecha_llegada)}
-                        </td>
-                        <td className="py-3.5 px-4 text-gray-300">
-                          {formatearFechaCorta(p.fecha_inicio)}
-                        </td>
-                        <td className="py-3.5 px-4 font-semibold text-white">
-                          {formatearFechaCorta(p.fecha_limite)}
-                        </td>
-
-                        <td className="py-3.5 px-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 font-bold ${prioStyle.color}`}
-                          >
-                            <Flag
-                              className="w-3.5 h-3.5"
-                              style={{ color: prioStyle.fill, fill: prioStyle.fill }}
-                            />
-                            {p.prioridad || 'Normal'}
-                          </span>
-                        </td>
-
-                        <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
-                          <select
-                            value={p.estado || 'Pendiente'}
-                            onChange={(e) => cambiarEstadoRapido(p, e.target.value)}
-                            className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${estStyle.badge}`}
-                          >
-                            {ESTADOS_PRESUPUESTO.map((est) => (
-                              <option key={est} value={est} className="bg-[#181818] text-white">
-                                {est}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <span className="font-extrabold text-white mr-1">
-                              {p.moneda || 'USD'} $
-                              {Number(p.monto_estimado || 0).toLocaleString('es-AR', {
-                                maximumFractionDigits: 2,
-                              })}
-                            </span>
-
-                            {p.archivo_url && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setVisorArchivo({
-                                    url: p.archivo_url,
-                                    titulo: p.archivo_nombre || `${p.codigo} · ${p.titulo}`,
-                                  });
-                                }}
-                                className="px-2 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                                title={p.archivo_nombre || 'Ver archivo adjunto'}
-                              >
-                                <FileText className="w-3.5 h-3.5" /> PDF
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                abrirEditar(p);
-                              }}
-                              className="p-1.5 rounded-lg hover:bg-white/10 text-gray-300 cursor-pointer"
-                              title="Editar"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                eliminarPresupuesto(p);
-                              }}
-                              className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
-                              title="Enviar a papelera"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* VISTA 2: TABLERO KANBAN */}
-      {vista === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {ESTADOS_PRESUPUESTO.map((estCol) => {
-            const estStyle = estiloEstado(estCol);
-            const itemsCol = filtrados.filter((p) => (p.estado || 'Pendiente') === estCol);
-
-            return (
-              <div
-                key={estCol}
-                className="bg-[#242424] border border-white/10 rounded-2xl p-3.5 flex flex-col min-h-[420px]"
-              >
-                <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
-                  <span
-                    className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1.5 ${estStyle.badge}`}
-                  >
-                    <span className={`w-2 h-2 rounded-full ${estStyle.dot}`} />
-                    {estCol}
-                  </span>
-                  <span className="text-xs font-extrabold text-gray-400">{itemsCol.length}</span>
-                </div>
-
-                {itemsCol.length === 0 ? (
-                  <div className="flex-1 border border-dashed border-white/10 rounded-xl flex items-center justify-center text-[11px] text-gray-400 p-4 text-center">
-                    Sin presupuestos en {estCol}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {itemsCol.map((p) => {
+                </thead>
+                <tbody className="divide-y divide-white/10 text-xs">
+                  {filtrados.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-gray-400">
+                        No hay presupuestos cargados todavía. Tocá &quot;+ Nuevo presupuesto&quot;
+                        para cargar el primero.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtrados.map((p) => {
+                      const estStyle = estiloEstado(p.estado);
                       const prioStyle = estiloPrioridad(p.prioridad);
                       const miembro = equipo.find((m) => m.nombre === p.asignado_nombre);
                       const foto = miembro?.foto_url || p.asignado_foto;
 
                       return (
-                        <div
+                        <tr
                           key={p.id}
                           onClick={() => abrirEditar(p)}
-                          className="bg-[#181818] border border-white/10 hover:border-white/25 rounded-xl p-3.5 space-y-2.5 shadow cursor-pointer transition-colors"
+                          className="hover:bg-white/5 transition-colors cursor-pointer"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-extrabold text-[#EAB308]">
-                              {p.codigo}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 text-[10px] font-bold ${prioStyle.color}`}
-                            >
-                              <Flag
-                                className="w-3 h-3"
-                                style={{ color: prioStyle.fill, fill: prioStyle.fill }}
-                              />
-                              {p.prioridad || 'Normal'}
-                            </span>
-                          </div>
-
-                          <div>
-                            <div className="text-xs font-extrabold text-white">{p.titulo}</div>
+                          <td className="py-3.5 px-4">
+                            <div className="font-extrabold text-white flex items-center gap-1.5">
+                              <span className="text-[#EAB308]">{p.codigo}</span>
+                              <span>{p.titulo}</span>
+                              {p.alarma_activa && (
+                                <span
+                                  title={`Alarma: ${formatearFechaCorta(p.alarma_fecha)} ${
+                                    p.alarma_hora
+                                  }`}
+                                >
+                                  <Bell className="w-3.5 h-3.5 text-[#EAB308]" />
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-gray-400">
                               {p.cliente_nombre || 'Sin cliente'}{' '}
                               {p.tipologia ? `· ${p.tipologia}` : ''}
                             </div>
-                          </div>
+                          </td>
 
-                          <div className="text-[11px] text-gray-300 space-y-1 pt-1 border-t border-white/10">
-                            <div className="flex justify-between">
-                              <span className="text-gray-400">Límite:</span>
-                              <span className="font-bold">
-                                {formatearFechaCorta(p.fecha_limite)}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-gray-400">Monto:</span>
-                              <span className="font-extrabold text-white">
-                                {p.moneda || 'USD'} $
-                                {Number(p.monto_estimado || 0).toLocaleString('es-AR')}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                            <div className="inline-flex items-center gap-1.5 min-w-0">
-                              {foto ? (
-                                <img
-                                  src={foto}
-                                  alt={p.asignado_nombre}
-                                  className="w-6 h-6 rounded-full object-cover"
-                                />
-                              ) : (
-                                <span className="w-6 h-6 rounded-full bg-gray-800 text-white font-extrabold text-[9px] flex items-center justify-center">
-                                  {obtenerIniciales(p.asignado_nombre || '?')}
+                          <td className="py-3.5 px-4">
+                            {p.asignado_nombre ? (
+                              <div className="inline-flex items-center gap-2">
+                                {foto ? (
+                                  <img
+                                    src={foto}
+                                    alt={p.asignado_nombre}
+                                    className="w-7 h-7 rounded-full object-cover border border-white/15"
+                                  />
+                                ) : (
+                                  <span className="w-7 h-7 rounded-full bg-gray-800 text-white font-extrabold text-[10px] flex items-center justify-center border border-white/15">
+                                    {obtenerIniciales(p.asignado_nombre)}
+                                  </span>
+                                )}
+                                <span className="font-semibold text-gray-200">
+                                  {p.asignado_nombre}
                                 </span>
-                              )}
-                              <span className="text-[11px] text-gray-300 truncate">
-                                {p.asignado_nombre || 'Sin asignar'}
-                              </span>
-                            </div>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">Sin asignar</span>
+                            )}
+                          </td>
 
-                            <div className="flex items-center gap-1">
+                          <td className="py-3.5 px-4 text-gray-300">
+                            {formatearFechaCorta(p.fecha_llegada)}
+                          </td>
+                          <td className="py-3.5 px-4 text-gray-300">
+                            {formatearFechaCorta(p.fecha_inicio)}
+                          </td>
+                          <td className="py-3.5 px-4 font-semibold text-white">
+                            {formatearFechaCorta(p.fecha_limite)}
+                          </td>
+
+                          <td className="py-3.5 px-4">
+                            <span
+                              className={`inline-flex items-center gap-1.5 font-bold ${prioStyle.color}`}
+                            >
+                              <Flag
+                                className="w-3.5 h-3.5"
+                                style={{ color: prioStyle.fill, fill: prioStyle.fill }}
+                              />
+                              {p.prioridad || 'Normal'}
+                            </span>
+                          </td>
+
+                          <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
+                            <select
+                              value={p.estado || 'Pendiente'}
+                              onChange={(e) => cambiarEstadoRapido(p, e.target.value)}
+                              className={`px-2.5 py-1 rounded-full border text-[11px] font-bold cursor-pointer ${estStyle.badge}`}
+                            >
+                              {ESTADOS_PRESUPUESTO.map((est) => (
+                                <option key={est} value={est} className="bg-[#181818] text-white">
+                                  {est}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+
+                          <td className="py-3.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <span className="font-extrabold text-white mr-1">
+                                {p.moneda || 'USD'} $
+                                {Number(p.monto_estimado || 0).toLocaleString('es-AR', {
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
+
                               {p.archivo_url && (
                                 <button
                                   type="button"
@@ -1052,261 +1278,410 @@ export default function PresupuestosClient({
                                     e.stopPropagation();
                                     setVisorArchivo({
                                       url: p.archivo_url,
-                                      titulo: p.archivo_nombre || p.titulo,
+                                      titulo: p.archivo_nombre || `${p.codigo} · ${p.titulo}`,
                                     });
                                   }}
-                                  className="p-1 rounded hover:bg-blue-950/60 text-blue-400 cursor-pointer"
-                                  title="Ver PDF"
+                                  className="px-2 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title={p.archivo_nombre || 'Ver archivo adjunto'}
                                 >
-                                  <FileText className="w-3 h-3" />
+                                  <FileText className="w-3.5 h-3.5" /> PDF
                                 </button>
                               )}
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  abrirEditar(p);
+                                }}
+                                className="p-1.5 rounded-lg hover:bg-white/10 text-gray-300 cursor-pointer"
+                                title="Editar"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   eliminarPresupuesto(p);
                                 }}
-                                className="p-1 rounded hover:bg-rose-950/60 text-rose-400 cursor-pointer"
+                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
+                                title="Enviar a papelera"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          </div>
-                        </div>
+                          </td>
+                        </tr>
                       );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* VISTA 3: CRONOGRAMA */}
-      {vista === 'cronograma' && (
-        <div className="bg-[#16181D] border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
-          <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap justify-between items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setOffsetCrono(0)}
-              className="bg-[#1E2028] hover:bg-white/10 border border-white/10 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-[#D4EE36]" />
-              <span>Cronograma</span>
-            </button>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/agenda"
-                className="bg-[#1E2028] hover:bg-white/10 border border-white/10 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2"
-              >
-                <CalendarIcon className="w-3.5 h-3.5 text-[#D4EE36]" />
-                <span>Gestionar en el Calendario</span>
-              </Link>
-
-              <div className="bg-[#1E2028] border border-white/10 rounded-xl p-1 inline-flex items-center gap-0.5">
-                {(['Semana', 'Mes', 'Trimestre', 'Semestre', 'Año'] as const).map((esc) => (
-                  <button
-                    key={esc}
-                    type="button"
-                    onClick={() => {
-                      setEscalaCrono(esc);
-                      setOffsetCrono(0);
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                      escalaCrono === esc
-                        ? 'bg-[#D4EE36] text-black shadow'
-                        : 'text-gray-300 hover:text-white'
-                    }`}
-                  >
-                    {esc}
-                  </button>
-                ))}
-              </div>
-
-              <div className="bg-[#1E2028] border border-white/10 rounded-xl px-2 py-1.5 inline-flex items-center gap-2.5 text-xs font-extrabold text-white">
-                <button
-                  type="button"
-                  onClick={() => setOffsetCrono((v) => v - 1)}
-                  className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
-                  title="Período anterior"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOffsetCrono(0)}
-                  className="px-1.5 hover:text-[#D4EE36] cursor-pointer"
-                >
-                  Hoy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOffsetCrono((v) => v + 1)}
-                  className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
-                  title="Período siguiente"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
+        )}
 
-          <div className="overflow-x-auto">
-            <div className="min-w-[1060px] relative">
-              <div className="grid grid-cols-12 border-b border-white/10 bg-[#1B1D24]">
-                <div className="col-span-3 px-4 py-3 border-r border-white/10 flex items-end text-[11px] font-extrabold uppercase tracking-wider text-gray-400">
-                  Presupuesto / Responsable
-                </div>
+        {/* VISTA 2: TABLERO KANBAN */}
+        {vista === 'kanban' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            {ESTADOS_PRESUPUESTO.map((estCol) => {
+              const estStyle = estiloEstado(estCol);
+              const itemsCol = filtrados.filter((p) => (p.estado || 'Pendiente') === estCol);
 
-                <div className="col-span-9 relative">
-                  <div
-                    className="grid"
-                    style={{
-                      gridTemplateColumns: `repeat(${cronoData.bloques.length}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {cronoData.bloques.map((b) => (
-                      <div
-                        key={b.key}
-                        className="border-r border-white/10 last:border-r-0 px-3 pt-2.5 pb-2"
-                      >
-                        <div className="text-xs font-extrabold text-white truncate">
-                          {b.titulo}
-                        </div>
-                        <div className="flex justify-between items-center text-[10px] font-semibold text-gray-400 mt-2">
-                          {b.subMarcas.map((dia, idx) => (
-                            <span key={idx}>{dia}</span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
+              return (
+                <div
+                  key={estCol}
+                  className="bg-[#242424] border border-white/10 rounded-2xl p-3.5 flex flex-col min-h-[420px]"
+                >
+                  <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/10">
+                    <span
+                      className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1.5 ${estStyle.badge}`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${estStyle.dot}`} />
+                      {estCol}
+                    </span>
+                    <span className="text-xs font-extrabold text-gray-400">{itemsCol.length}</span>
                   </div>
 
-                  {cronoData.hoyPct >= 0 && cronoData.hoyPct <= 100 && (
-                    <div
-                      style={{ left: `${cronoData.hoyPct}%` }}
-                      className="absolute -bottom-2.5 -translate-x-1/2 z-20 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-lg"
-                    >
-                      {cronoData.hoyDia}
+                  {itemsCol.length === 0 ? (
+                    <div className="flex-1 border border-dashed border-white/10 rounded-xl flex items-center justify-center text-[11px] text-gray-400 p-4 text-center">
+                      Sin presupuestos en {estCol}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {itemsCol.map((p) => {
+                        const prioStyle = estiloPrioridad(p.prioridad);
+                        const miembro = equipo.find((m) => m.nombre === p.asignado_nombre);
+                        const foto = miembro?.foto_url || p.asignado_foto;
+
+                        return (
+                          <div
+                            key={p.id}
+                            onClick={() => abrirEditar(p)}
+                            className="bg-[#181818] border border-white/10 hover:border-white/25 rounded-xl p-3.5 space-y-2.5 shadow cursor-pointer transition-colors"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-extrabold text-[#EAB308]">
+                                {p.codigo}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 text-[10px] font-bold ${prioStyle.color}`}
+                              >
+                                <Flag
+                                  className="w-3 h-3"
+                                  style={{ color: prioStyle.fill, fill: prioStyle.fill }}
+                                />
+                                {p.prioridad || 'Normal'}
+                              </span>
+                            </div>
+
+                            <div>
+                              <div className="text-xs font-extrabold text-white">{p.titulo}</div>
+                              <div className="text-[11px] text-gray-400">
+                                {p.cliente_nombre || 'Sin cliente'}{' '}
+                                {p.tipologia ? `· ${p.tipologia}` : ''}
+                              </div>
+                            </div>
+
+                            <div className="text-[11px] text-gray-300 space-y-1 pt-1 border-t border-white/10">
+                              <div className="flex justify-between">
+                                <span className="text-gray-400">Límite:</span>
+                                <span className="font-bold">
+                                  {formatearFechaCorta(p.fecha_limite)}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-gray-400">Monto:</span>
+                                <span className="font-extrabold text-white">
+                                  {p.moneda || 'USD'} $
+                                  {Number(p.monto_estimado || 0).toLocaleString('es-AR')}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                              <div className="inline-flex items-center gap-1.5 min-w-0">
+                                {foto ? (
+                                  <img
+                                    src={foto}
+                                    alt={p.asignado_nombre}
+                                    className="w-6 h-6 rounded-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="w-6 h-6 rounded-full bg-gray-800 text-white font-extrabold text-[9px] flex items-center justify-center">
+                                    {obtenerIniciales(p.asignado_nombre || '?')}
+                                  </span>
+                                )}
+                                <span className="text-[11px] text-gray-300 truncate">
+                                  {p.asignado_nombre || 'Sin asignar'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1">
+                                {p.archivo_url && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setVisorArchivo({
+                                        url: p.archivo_url,
+                                        titulo: p.archivo_nombre || p.titulo,
+                                      });
+                                    }}
+                                    className="p-1 rounded hover:bg-blue-950/60 text-blue-400 cursor-pointer"
+                                    title="Ver PDF"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    eliminarPresupuesto(p);
+                                  }}
+                                  className="p-1 rounded hover:bg-rose-950/60 text-rose-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* VISTA 3: CRONOGRAMA */}
+        {vista === 'cronograma' && (
+          <div className="bg-[#16181D] border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex flex-wrap justify-between items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setOffsetCrono(0)}
+                className="bg-[#1E2028] hover:bg-white/10 border border-white/10 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#D4EE36]" />
+                <span>Cronograma</span>
+              </button>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/agenda"
+                  className="bg-[#1E2028] hover:bg-white/10 border border-white/10 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-2"
+                >
+                  <CalendarIcon className="w-3.5 h-3.5 text-[#D4EE36]" />
+                  <span>Gestionar en el Calendario</span>
+                </Link>
+
+                <div className="bg-[#1E2028] border border-white/10 rounded-xl p-1 inline-flex items-center gap-0.5">
+                  {(['Semana', 'Mes', 'Trimestre', 'Semestre', 'Año'] as const).map((esc) => (
+                    <button
+                      key={esc}
+                      type="button"
+                      onClick={() => {
+                        setEscalaCrono(esc);
+                        setOffsetCrono(0);
+                      }}
+                      className={`px-3 py-1 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                        escalaCrono === esc
+                          ? 'bg-[#D4EE36] text-black shadow'
+                          : 'text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      {esc}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="bg-[#1E2028] border border-white/10 rounded-xl px-2 py-1.5 inline-flex items-center gap-2.5 text-xs font-extrabold text-white">
+                  <button
+                    type="button"
+                    onClick={() => setOffsetCrono((v) => v - 1)}
+                    className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
+                    title="Período anterior"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOffsetCrono(0)}
+                    className="px-1.5 hover:text-[#D4EE36] cursor-pointer"
+                  >
+                    Hoy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOffsetCrono((v) => v + 1)}
+                    className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
+                    title="Período siguiente"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
+            </div>
 
-              <div className="divide-y divide-white/10 relative">
-                {filtrados.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-gray-400">
-                    No hay presupuestos para mostrar en el cronograma.
+            <div className="overflow-x-auto">
+              <div className="min-w-[1060px] relative">
+                <div className="grid grid-cols-12 border-b border-white/10 bg-[#1B1D24]">
+                  <div className="col-span-3 px-4 py-3 border-r border-white/10 flex items-end text-[11px] font-extrabold uppercase tracking-wider text-gray-400">
+                    Presupuesto / Responsable
                   </div>
-                ) : (
-                  filtrados.map((p) => {
-                    const iniStr = p.fecha_inicio || p.fecha_llegada;
-                    const finStr = p.fecha_limite || iniStr;
-                    const estStyle = estiloEstado(p.estado);
-                    const miembro = equipo.find((m) => m.nombre === p.asignado_nombre);
-                    const foto = miembro?.foto_url || p.asignado_foto;
 
-                    let leftPct = 0;
-                    let widthPct = 0;
-                    let visible = false;
-
-                    if (iniStr) {
-                      const s = new Date(iniStr + 'T00:00:00').getTime();
-                      const e = finStr
-                        ? new Date(finStr + 'T23:59:59').getTime()
-                        : s + 86400000 * 5;
-                      const span = Math.max(1, cronoData.endMs - cronoData.startMs);
-
-                      if (e >= cronoData.startMs && s <= cronoData.endMs) {
-                        visible = true;
-                        const sClamp = Math.max(s, cronoData.startMs);
-                        const eClamp = Math.min(e, cronoData.endMs);
-                        leftPct = ((sClamp - cronoData.startMs) / span) * 100;
-                        widthPct = Math.max(2.2, ((eClamp - sClamp) / span) * 100);
-                      }
-                    }
-
-                    return (
-                      <div
-                        key={p.id}
-                        onClick={() => abrirEditar(p)}
-                        className="grid grid-cols-12 hover:bg-white/[0.03] transition-colors cursor-pointer"
-                      >
-                        <div className="col-span-3 px-4 py-3 border-r border-white/10 flex items-center justify-between gap-2 min-w-0">
-                          <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-white truncate">
-                              <span className="text-[#EAB308] mr-1.5">{p.codigo}</span>
-                              {p.titulo}
-                            </div>
-                            <div className="text-[11px] text-gray-400 truncate mt-0.5">
-                              {formatearFechaCorta(iniStr)} → {formatearFechaCorta(p.fecha_limite)}
-                            </div>
+                  <div className="col-span-9 relative">
+                    <div
+                      className="grid"
+                      style={{
+                        gridTemplateColumns: `repeat(${cronoData.bloques.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {cronoData.bloques.map((b) => (
+                        <div
+                          key={b.key}
+                          className="border-r border-white/10 last:border-r-0 px-3 pt-2.5 pb-2"
+                        >
+                          <div className="text-xs font-extrabold text-white truncate">
+                            {b.titulo}
                           </div>
-
-                          {foto ? (
-                            <img
-                              src={foto}
-                              alt={p.asignado_nombre}
-                              title={p.asignado_nombre}
-                              className="w-6 h-6 rounded-full object-cover flex-shrink-0 border border-white/15"
-                            />
-                          ) : (
-                            <span
-                              title={p.asignado_nombre || 'Sin asignar'}
-                              className="w-6 h-6 rounded-full bg-gray-800 text-white font-extrabold text-[9px] flex items-center justify-center flex-shrink-0 border border-white/15"
-                            >
-                              {obtenerIniciales(p.asignado_nombre || '?')}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="col-span-9 relative flex items-center py-2.5">
-                          <div
-                            className="absolute inset-0 grid pointer-events-none"
-                            style={{
-                              gridTemplateColumns: `repeat(${cronoData.bloques.length}, minmax(0, 1fr))`,
-                            }}
-                          >
-                            {cronoData.bloques.map((b) => (
-                              <div
-                                key={b.key}
-                                className="border-r border-white/5 last:border-r-0 h-full"
-                              />
+                          <div className="flex justify-between items-center text-[10px] font-semibold text-gray-400 mt-2">
+                            {b.subMarcas.map((dia, idx) => (
+                              <span key={idx}>{dia}</span>
                             ))}
                           </div>
-
-                          {cronoData.hoyPct >= 0 && cronoData.hoyPct <= 100 && (
-                            <div
-                              style={{ left: `${cronoData.hoyPct}%` }}
-                              className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/80 z-10 pointer-events-none"
-                            />
-                          )}
-
-                          {visible && (
-                            <div
-                              style={{
-                                left: `${leftPct}%`,
-                                width: `${widthPct}%`,
-                                backgroundColor: estStyle.bar,
-                              }}
-                              className="relative z-10 h-6 rounded-lg px-2.5 flex items-center justify-between text-[10px] font-extrabold text-black shadow-md overflow-hidden"
-                            >
-                              <span className="truncate">{p.titulo}</span>
-                            </div>
-                          )}
                         </div>
+                      ))}
+                    </div>
+
+                    {cronoData.hoyPct >= 0 && cronoData.hoyPct <= 100 && (
+                      <div
+                        style={{ left: `${cronoData.hoyPct}%` }}
+                        className="absolute -bottom-2.5 -translate-x-1/2 z-20 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow-lg"
+                      >
+                        {cronoData.hoyDia}
                       </div>
-                    );
-                  })
-                )}
+                    )}
+                  </div>
+                </div>
+
+                <div className="divide-y divide-white/10 relative">
+                  {filtrados.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-gray-400">
+                      No hay presupuestos para mostrar en el cronograma.
+                    </div>
+                  ) : (
+                    filtrados.map((p) => {
+                      const iniStr = p.fecha_inicio || p.fecha_llegada;
+                      const finStr = p.fecha_limite || iniStr;
+                      const estStyle = estiloEstado(p.estado);
+                      const miembro = equipo.find((m) => m.nombre === p.asignado_nombre);
+                      const foto = miembro?.foto_url || p.asignado_foto;
+
+                      let leftPct = 0;
+                      let widthPct = 0;
+                      let visible = false;
+
+                      if (iniStr) {
+                        const s = new Date(iniStr + 'T00:00:00').getTime();
+                        const e = finStr
+                          ? new Date(finStr + 'T23:59:59').getTime()
+                          : s + 86400000 * 5;
+                        const span = Math.max(1, cronoData.endMs - cronoData.startMs);
+
+                        if (e >= cronoData.startMs && s <= cronoData.endMs) {
+                          visible = true;
+                          const sClamp = Math.max(s, cronoData.startMs);
+                          const eClamp = Math.min(e, cronoData.endMs);
+                          leftPct = ((sClamp - cronoData.startMs) / span) * 100;
+                          widthPct = Math.max(2.2, ((eClamp - sClamp) / span) * 100);
+                        }
+                      }
+
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => abrirEditar(p)}
+                          className="grid grid-cols-12 hover:bg-white/[0.03] transition-colors cursor-pointer"
+                        >
+                          <div className="col-span-3 px-4 py-3 border-r border-white/10 flex items-center justify-between gap-2 min-w-0">
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-white truncate">
+                                <span className="text-[#EAB308] mr-1.5">{p.codigo}</span>
+                                {p.titulo}
+                              </div>
+                              <div className="text-[11px] text-gray-400 truncate mt-0.5">
+                                {formatearFechaCorta(iniStr)} → {formatearFechaCorta(p.fecha_limite)}
+                              </div>
+                            </div>
+
+                            {foto ? (
+                              <img
+                                src={foto}
+                                alt={p.asignado_nombre}
+                                title={p.asignado_nombre}
+                                className="w-6 h-6 rounded-full object-cover flex-shrink-0 border border-white/15"
+                              />
+                            ) : (
+                              <span
+                                title={p.asignado_nombre || 'Sin asignar'}
+                                className="w-6 h-6 rounded-full bg-gray-800 text-white font-extrabold text-[9px] flex items-center justify-center flex-shrink-0 border border-white/15"
+                              >
+                                {obtenerIniciales(p.asignado_nombre || '?')}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="col-span-9 relative flex items-center py-2.5">
+                            <div
+                              className="absolute inset-0 grid pointer-events-none"
+                              style={{
+                                gridTemplateColumns: `repeat(${cronoData.bloques.length}, minmax(0, 1fr))`,
+                              }}
+                            >
+                              {cronoData.bloques.map((b) => (
+                                <div
+                                  key={b.key}
+                                  className="border-r border-white/5 last:border-r-0 h-full"
+                                />
+                              ))}
+                            </div>
+
+                            {cronoData.hoyPct >= 0 && cronoData.hoyPct <= 100 && (
+                              <div
+                                style={{ left: `${cronoData.hoyPct}%` }}
+                                className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/80 z-10 pointer-events-none"
+                              />
+                            )}
+
+                            {visible && (
+                              <div
+                                style={{
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                  backgroundColor: estStyle.bar,
+                                }}
+                                className="relative z-10 h-6 rounded-lg px-2.5 flex items-center justify-between text-[10px] font-extrabold text-black shadow-md overflow-hidden"
+                              >
+                                <span className="truncate">{p.titulo}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* MODAL NUEVO / EDITAR PRESUPUESTO */}
       {modalAbierto &&
@@ -1804,7 +2179,7 @@ export default function PresupuestosClient({
                   )}
                 </div>
 
-                {/* CARGA DE PDF DEL PRESUPUESTO + BOTONES "VER" Y "ELIMINAR" */}
+                {/* CARGA DE PDF DEL PRESUPUESTO */}
                 <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-10">
                   <div>
                     <div className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1812,7 +2187,8 @@ export default function PresupuestosClient({
                       Documento del Presupuesto (PDF / Cómputo / Drive)
                     </div>
                     <p className="text-[11px] text-gray-400 mt-0.5">
-                      Subí el PDF del presupuesto desde tu dispositivo o pegá abajo un enlace externo (Google Drive, Dropbox, OneDrive).
+                      Subí el PDF del presupuesto desde tu dispositivo o pegá abajo un enlace
+                      externo (Google Drive, Dropbox, OneDrive).
                     </p>
                   </div>
 
@@ -1989,7 +2365,7 @@ export default function PresupuestosClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <span className="text-sm font-semibold text-white">{toast}</span>
           </div>,
