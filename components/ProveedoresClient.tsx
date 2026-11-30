@@ -6,8 +6,22 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { moverAPapelera } from '@/lib/papelera';
 import {
-  Plus, Search, Upload, Download, Lock, ArrowRight, X,
-  CheckCircle2, Trash2, MessageCircle, MapPin, Globe, Mail,
+  Plus,
+  Search,
+  Upload,
+  Download,
+  Lock,
+  ArrowRight,
+  X,
+  CheckCircle2,
+  Trash2,
+  MessageCircle,
+  MapPin,
+  Globe,
+  Mail,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 const RUBROS_OBRA_CIVIL = [
@@ -44,9 +58,12 @@ export default function ProveedoresClient({
 }) {
   const router = useRouter();
   const [montado, setMontado] = useState(false);
+  const [proveedores, setProveedores] = useState<any[]>(proveedoresIniciales);
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroRubro, setFiltroRubro] = useState('Todos');
+  const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
+  const [vistaRestringida, setVistaRestringida] = useState(false);
   const [pagina, setPagina] = useState(1);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
 
@@ -72,13 +89,17 @@ export default function ProveedoresClient({
     setMontado(true);
   }, []);
 
+  useEffect(() => {
+    setProveedores(proveedoresIniciales);
+  }, [proveedoresIniciales]);
+
   const mostrarToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
 
   const generarSiguienteCodigo = () => {
-    const numeros = proveedoresIniciales
+    const numeros = proveedores
       .map((p) => {
         const match = String(p.codigo || '').match(/PRV-(\d+)/i);
         return match ? parseInt(match[1], 10) : 0;
@@ -187,6 +208,24 @@ export default function ProveedoresClient({
     }
   };
 
+  const eliminarProveedorDirecto = async (e: React.MouseEvent, prov: any) => {
+    e.stopPropagation();
+    try {
+      await moverAPapelera({
+        tabla: 'proveedores',
+        modulo: 'Proveedores',
+        titulo: prov.nombre || 'Proveedor sin nombre',
+        subtitulo: `${prov.rubro || ''} ${prov.codigo ? `· ${prov.codigo}` : ''}`.trim(),
+        registro: prov,
+      });
+      setProveedores((prev) => prev.filter((item) => item.id !== prov.id));
+      mostrarToast('Proveedor enviado a papelera');
+      router.refresh();
+    } catch (error: any) {
+      alert('Error al mover a papelera: ' + error.message);
+    }
+  };
+
   const eliminarProveedor = async () => {
     if (!proveedorEditando) return;
     setCargando(true);
@@ -200,6 +239,7 @@ export default function ProveedoresClient({
         }`.trim(),
         registro: proveedorEditando,
       });
+      setProveedores((prev) => prev.filter((item) => item.id !== proveedorEditando.id));
       setModalAbierto(false);
       mostrarToast('Proveedor enviado a papelera');
       router.refresh();
@@ -211,7 +251,7 @@ export default function ProveedoresClient({
   };
 
   const proveedoresFiltrados = useMemo(() => {
-    return proveedoresIniciales.filter((p) => {
+    return proveedores.filter((p) => {
       const q = busqueda.toLowerCase().trim();
       const extrasTexto = Array.isArray(p.telefonos_extra)
         ? p.telefonos_extra.map((t: any) => `${t.etiqueta} ${t.numero}`).join(' ')
@@ -229,36 +269,58 @@ export default function ProveedoresClient({
       const coincideRubro = filtroRubro === 'Todos' || p.rubro === filtroRubro;
       return coincideBusq && coincideRubro;
     });
-  }, [proveedoresIniciales, busqueda, filtroRubro]);
+  }, [proveedores, busqueda, filtroRubro]);
 
   const totalPaginas = Math.max(1, Math.ceil(proveedoresFiltrados.length / filasPorPagina));
-  const inicio = (pagina - 1) * filasPorPagina;
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const inicio = (paginaSegura - 1) * filasPorPagina;
   const proveedoresPaginados = proveedoresFiltrados.slice(inicio, inicio + filasPorPagina);
 
+  const exportarCsv = () => {
+    const encabezados = ['Codigo', 'Nombre', 'Rubro', 'CUIT', 'Contacto', 'Telefono', 'Email'];
+    const filas = proveedoresFiltrados.map((p) => [
+      p.codigo || '',
+      `"${String(p.nombre || '').replace(/"/g, '""')}"`,
+      `"${String(p.rubro || '').replace(/"/g, '""')}"`,
+      p.cuit || '',
+      `"${String(p.contacto_nombre || '').replace(/"/g, '""')}"`,
+      p.telefono || '',
+      p.email || '',
+    ]);
+    const csv = [encabezados.join(','), ...filas.map((f) => f.join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `proveedores_${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="min-h-screen text-white p-8 font-sans">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
       {/* CABECERA */}
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
+      <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight">Proveedores</h1>
-          <p className="text-sm text-gray-300 mt-1">
+          <p className="text-xs sm:text-sm text-gray-300 mt-1">
             Gestión de proveedores, rubros, datos de contacto y acceso a su ficha completa
           </p>
         </div>
 
         <button
           onClick={abrirModalNuevo}
-          className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)] cursor-pointer"
+          className="hidden md:flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-sm items-center gap-2 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)] cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proveedor
         </button>
       </div>
 
-      {/* PANEL DE BÚSQUEDA Y FILTROS */}
-      <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 mb-6 shadow-xl">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[260px]">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* VISTA MÓVIL NATIVA (< 768px — IMAGEN 1) */}
+      <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={busqueda}
@@ -266,200 +328,110 @@ export default function ProveedoresClient({
                 setBusqueda(e.target.value);
                 setPagina(1);
               }}
-              placeholder="Buscar proveedor por código (PRV-001), razón social, CUIT, rubro o contacto..."
-              className="w-full bg-[#181818]/90 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
+              placeholder="Buscar proveedor por código (PRV-..."
+              className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
             />
           </div>
-
-          <select
-            value={filtroRubro}
-            onChange={(e) => {
-              setFiltroRubro(e.target.value);
-              setPagina(1);
-            }}
-            className="bg-[#181818]/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 focus:outline-none max-w-[240px] cursor-pointer"
+          <button
+            type="button"
+            onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
+              filtrosMovilAbiertos || filtroRubro !== 'Todos'
+                ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
+                : 'bg-[#121212] border-white/10 text-gray-200'
+            }`}
           >
-            <option value="Todos">Rubro: Todos</option>
-            {RUBROS_OBRA_CIVIL.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-
-          <div className="w-px h-6 bg-white/10 hidden xl:block" />
-
-          <button className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" /> Importar
-          </button>
-          <button className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer">
-            <Download className="w-3.5 h-3.5" /> Exportar
-          </button>
-          <div className="w-px h-6 bg-white/10 hidden xl:block" />
-          <button className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer">
-            <Lock className="w-3.5 h-3.5" /> Restringir vista
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Filtros{filtroRubro !== 'Todos' ? ' (1)' : ''}
           </button>
         </div>
-      </div>
 
-      {/* TABLA DE PROVEEDORES */}
-      <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-2xl">
-        <h2 className="text-sm font-bold text-white mb-4">
-          Proveedores ({proveedoresFiltrados.length})
-        </h2>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                <th className="py-3 px-3">PROVEEDOR</th>
-                <th className="py-3 px-3">RUBRO</th>
-                <th className="py-3 px-3">CONTACTO</th>
-                <th className="py-3 px-3 text-right"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/10 text-sm">
-              {proveedoresPaginados.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-10 text-center text-gray-400 text-xs">
-                    Aún no hay proveedores cargados. Tocá &quot;+ Nuevo proveedor&quot; para registrar el primero.
-                  </td>
-                </tr>
-              ) : (
-                proveedoresPaginados.map((p) => {
-                  const waUrl = obtenerUrlWhatsapp(p.telefono);
-                  const mapsUrl = obtenerUrlMaps(p.direccion);
-                  const webUrl = obtenerUrlWeb(p.pagina_web);
-                  const gmailUrl = obtenerUrlGmail(p.email);
-                  const extras: { etiqueta: string; numero: string }[] = Array.isArray(
-                    p.telefonos_extra
-                  )
-                    ? p.telefonos_extra
-                    : [];
-
-                  return (
-                    <tr
-                      key={p.id}
-                      onClick={() => abrirModalEditar(p)}
-                      className="group cursor-pointer hover:bg-[#EAB308]/10 hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#EAB308]/60 transition-all"
-                    >
-                      <td className="py-4 px-3">
-                        <div className="font-bold text-white group-hover:text-[#EAB308] transition-colors">
-                          {p.nombre}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-gray-400 mt-0.5">
-                          <span>{p.codigo}</span>
-                          {mapsUrl && (
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-amber-400 hover:underline"
-                            >
-                              <MapPin className="w-3 h-3" /> Maps
-                            </a>
-                          )}
-                          {webUrl && (
-                            <a
-                              href={webUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-cyan-400 hover:underline"
-                            >
-                              <Globe className="w-3 h-3" /> Web
-                            </a>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-4 px-3 text-xs text-gray-200">{p.rubro}</td>
-
-                      <td className="py-4 px-3 text-xs">
-                        <div className="font-semibold text-white">
-                          {p.contacto_nombre || 'Sin contacto'}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-3 mt-0.5">
-                          {p.telefono &&
-                            (waUrl ? (
-                              <a
-                                href={waUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-gray-300 hover:text-emerald-400 hover:underline transition-colors"
-                                title="Abrir chat en WhatsApp"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>{p.telefono}</span>
-                              </a>
-                            ) : (
-                              <span className="text-gray-400">{p.telefono}</span>
-                            ))}
-
-                          {extras.map((tel, idx) => {
-                            const waExtra = obtenerUrlWhatsapp(tel.numero);
-                            return waExtra ? (
-                              <a
-                                key={idx}
-                                href={waExtra}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 text-gray-300 hover:text-emerald-400 hover:underline transition-colors"
-                                title={`Abrir WhatsApp (${tel.etiqueta})`}
-                              >
-                                <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
-                                <span className="text-gray-400">{tel.etiqueta}:</span>
-                                <span>{tel.numero}</span>
-                              </a>
-                            ) : (
-                              <span key={idx} className="text-gray-400">
-                                {tel.etiqueta}: {tel.numero}
-                              </span>
-                            );
-                          })}
-
-                          {gmailUrl && (
-                            <a
-                              href={gmailUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 text-gray-300 hover:text-rose-400 hover:underline transition-colors"
-                              title="Enviar correo desde Gmail"
-                            >
-                              <Mail className="w-3.5 h-3.5 text-rose-400" />
-                              <span>{p.email}</span>
-                            </a>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="py-4 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            abrirModalEditar(p);
-                          }}
-                          className="px-4 py-1.5 rounded-xl border border-white/20 bg-white/5 text-white group-hover:border-[#EAB308] group-hover:bg-[#EAB308] group-hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
-                        >
-                          Abrir ficha <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+        <div className="flex items-center justify-end gap-2.5">
+          <span className="text-xs text-gray-300">
+            {proveedoresFiltrados.length}{' '}
+            {proveedoresFiltrados.length === 1 ? 'proveedor' : 'proveedores'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setVistaRestringida(!vistaRestringida)}
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              vistaRestringida
+                ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
+                : 'bg-[#121212] border-white/10 text-gray-200'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {vistaRestringida ? 'Mostrar datos' : 'Restringir vista'}
+          </button>
         </div>
 
-        {/* PAGINACIÓN */}
-        <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap justify-between items-center gap-4 text-xs text-gray-300">
-          <div className="flex items-center gap-3">
+        {filtrosMovilAbiertos && (
+          <div className="pt-2 border-t border-white/10">
+            <select
+              value={filtroRubro}
+              onChange={(e) => {
+                setFiltroRubro(e.target.value);
+                setPagina(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="Todos">Rubro: Todos</option>
+              {RUBROS_OBRA_CIVIL.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* LISTA DE PROVEEDORES EN MÓVIL */}
+        <div className="divide-y divide-white/10 border-t border-white/10">
+          {proveedoresPaginados.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              Aún no hay proveedores cargados.
+            </div>
+          ) : (
+            proveedoresPaginados.map((p) => (
+              <div
+                key={p.id}
+                onClick={() => abrirModalEditar(p)}
+                className="py-4 flex items-center justify-between gap-3 cursor-pointer"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-extrabold text-white truncate">{p.nombre}</div>
+                  <div className="text-xs text-gray-400 mt-1 truncate">
+                    {p.rubro} · {vistaRestringida ? '••••••••••' : p.telefono || p.codigo || '—'}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      abrirModalEditar(p);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Abrir ficha
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => eliminarProveedorDirecto(e, p)}
+                    className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* PAGINACIÓN MÓVIL */}
+        <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs text-gray-400">
+          <div className="flex items-center gap-2">
             <span>
               Mostrando{' '}
               <strong className="text-white">
@@ -469,41 +441,327 @@ export default function ProveedoresClient({
               de <strong className="text-white">{proveedoresFiltrados.length}</strong>
             </span>
             <span>·</span>
-            <div className="flex items-center gap-2">
-              <span>Filas por página:</span>
-              <select
-                value={filasPorPagina}
-                onChange={(e) => {
-                  setFilasPorPagina(Number(e.target.value));
-                  setPagina(1);
-                }}
-                className="bg-[#181818] border border-white/15 rounded-lg px-2 py-1 text-white"
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
-            </div>
+            <span>Filas por página:</span>
+            <select
+              value={filasPorPagina}
+              onChange={(e) => {
+                setFilasPorPagina(Number(e.target.value));
+                setPagina(1);
+              }}
+              className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
+            >
+              <option value={10}>10</option>
+              <option value={20}>20</option>
+              <option value={50}>50</option>
+            </select>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
+              type="button"
+              disabled={paginaSegura <= 1}
               onClick={() => setPagina((p) => Math.max(1, p - 1))}
-              disabled={pagina === 1}
-              className="px-3 py-1.5 rounded-lg bg-[#181818] border border-white/10 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
             >
-              ‹ Anterior
+              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
             </button>
-            <span className="px-3.5 py-1.5 rounded-lg bg-[#EAB308] text-black font-bold">
-              Página {pagina}
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
+              Página {paginaSegura}
             </span>
             <button
+              type="button"
+              disabled={paginaSegura >= totalPaginas}
               onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
-              disabled={pagina === totalPaginas}
-              className="px-3 py-1.5 rounded-lg bg-[#181818] border border-white/10 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
             >
-              Siguiente ›
+              Siguiente <ChevronRight className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+
+        {/* BOTÓN FLOTANTE + NUEVO PROVEEDOR ENCIMA DEL DOCK INFERIOR */}
+        <button
+          type="button"
+          onClick={abrirModalNuevo}
+          className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+        >
+          <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proveedor
+        </button>
+      </div>
+
+      {/* CONTENEDOR DESKTOP (>= 768px) */}
+      <div className="hidden md:block">
+        {/* PANEL DE BÚSQUEDA Y FILTROS */}
+        <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 mb-6 shadow-xl">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[260px]">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value);
+                  setPagina(1);
+                }}
+                placeholder="Buscar proveedor por código (PRV-001), razón social, CUIT, rubro o contacto..."
+                className="w-full bg-[#181818]/90 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
+              />
+            </div>
+
+            <select
+              value={filtroRubro}
+              onChange={(e) => {
+                setFiltroRubro(e.target.value);
+                setPagina(1);
+              }}
+              className="bg-[#181818]/90 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 focus:outline-none max-w-[240px] cursor-pointer"
+            >
+              <option value="Todos">Rubro: Todos</option>
+              {RUBROS_OBRA_CIVIL.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+
+            <div className="w-px h-6 bg-white/10 hidden xl:block" />
+
+            <button
+              type="button"
+              onClick={abrirModalNuevo}
+              className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" /> Importar
+            </button>
+            <button
+              type="button"
+              onClick={exportarCsv}
+              className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Exportar
+            </button>
+            <div className="w-px h-6 bg-white/10 hidden xl:block" />
+            <button
+              type="button"
+              onClick={() => setVistaRestringida(!vistaRestringida)}
+              className={`border px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                vistaRestringida
+                  ? 'bg-[#EAB308]/15 border-[#EAB308]/40 text-[#EAB308]'
+                  : 'bg-[#181818]/90 hover:bg-white/10 border-white/10 text-gray-200'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />{' '}
+              {vistaRestringida ? 'Mostrar datos' : 'Restringir vista'}
+            </button>
+          </div>
+        </div>
+
+        {/* TABLA DE PROVEEDORES */}
+        <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-5 shadow-2xl">
+          <h2 className="text-sm font-bold text-white mb-4">
+            Proveedores ({proveedoresFiltrados.length})
+          </h2>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                  <th className="py-3 px-3">PROVEEDOR</th>
+                  <th className="py-3 px-3">RUBRO</th>
+                  <th className="py-3 px-3">CONTACTO</th>
+                  <th className="py-3 px-3 text-right"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10 text-sm">
+                {proveedoresPaginados.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-gray-400 text-xs">
+                      Aún no hay proveedores cargados. Tocá &quot;+ Nuevo proveedor&quot; para
+                      registrar el primero.
+                    </td>
+                  </tr>
+                ) : (
+                  proveedoresPaginados.map((p) => {
+                    const waUrl = obtenerUrlWhatsapp(p.telefono);
+                    const mapsUrl = obtenerUrlMaps(p.direccion);
+                    const webUrl = obtenerUrlWeb(p.pagina_web);
+                    const gmailUrl = obtenerUrlGmail(p.email);
+                    const extras: { etiqueta: string; numero: string }[] = Array.isArray(
+                      p.telefonos_extra
+                    )
+                      ? p.telefonos_extra
+                      : [];
+
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => abrirModalEditar(p)}
+                        className="group cursor-pointer hover:bg-[#EAB308]/10 hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#EAB308]/60 transition-all"
+                      >
+                        <td className="py-4 px-3">
+                          <div className="font-bold text-white group-hover:text-[#EAB308] transition-colors">
+                            {p.nombre}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-gray-400 mt-0.5">
+                            <span>{p.codigo}</span>
+                            {mapsUrl && (
+                              <a
+                                href={mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-amber-400 hover:underline"
+                              >
+                                <MapPin className="w-3 h-3" /> Maps
+                              </a>
+                            )}
+                            {webUrl && (
+                              <a
+                                href={webUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-cyan-400 hover:underline"
+                              >
+                                <Globe className="w-3 h-3" /> Web
+                              </a>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-4 px-3 text-xs text-gray-200">{p.rubro}</td>
+
+                        <td className="py-4 px-3 text-xs">
+                          <div className="font-semibold text-white">
+                            {p.contacto_nombre || 'Sin contacto'}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 mt-0.5">
+                            {p.telefono &&
+                              (waUrl ? (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-gray-300 hover:text-emerald-400 hover:underline transition-colors"
+                                  title="Abrir chat en WhatsApp"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span>{vistaRestringida ? '••••••••' : p.telefono}</span>
+                                </a>
+                              ) : (
+                                <span className="text-gray-400">
+                                  {vistaRestringida ? '••••••••' : p.telefono}
+                                </span>
+                              ))}
+
+                            {extras.map((tel, idx) => {
+                              const waExtra = obtenerUrlWhatsapp(tel.numero);
+                              return waExtra ? (
+                                <a
+                                  key={idx}
+                                  href={waExtra}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-gray-300 hover:text-emerald-400 hover:underline transition-colors"
+                                  title={`Abrir WhatsApp (${tel.etiqueta})`}
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-gray-400">{tel.etiqueta}:</span>
+                                  <span>{vistaRestringida ? '••••••••' : tel.numero}</span>
+                                </a>
+                              ) : (
+                                <span key={idx} className="text-gray-400">
+                                  {tel.etiqueta}: {vistaRestringida ? '••••••••' : tel.numero}
+                                </span>
+                              );
+                            })}
+
+                            {gmailUrl && (
+                              <a
+                                href={gmailUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 text-gray-300 hover:text-rose-400 hover:underline transition-colors"
+                                title="Enviar correo desde Gmail"
+                              >
+                                <Mail className="w-3.5 h-3.5 text-rose-400" />
+                                <span>{vistaRestringida ? '••••••@••••' : p.email}</span>
+                              </a>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-4 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              abrirModalEditar(p);
+                            }}
+                            className="px-4 py-1.5 rounded-xl border border-white/20 bg-white/5 text-white group-hover:border-[#EAB308] group-hover:bg-[#EAB308] group-hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            Abrir ficha <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* PAGINACIÓN */}
+          <div className="mt-4 pt-4 border-t border-white/10 flex flex-wrap justify-between items-center gap-4 text-xs text-gray-300">
+            <div className="flex items-center gap-3">
+              <span>
+                Mostrando{' '}
+                <strong className="text-white">
+                  {proveedoresFiltrados.length === 0 ? 0 : inicio + 1}–
+                  {Math.min(inicio + filasPorPagina, proveedoresFiltrados.length)}
+                </strong>{' '}
+                de <strong className="text-white">{proveedoresFiltrados.length}</strong>
+              </span>
+              <span>·</span>
+              <div className="flex items-center gap-2">
+                <span>Filas por página:</span>
+                <select
+                  value={filasPorPagina}
+                  onChange={(e) => {
+                    setFilasPorPagina(Number(e.target.value));
+                    setPagina(1);
+                  }}
+                  className="bg-[#181818] border border-white/15 rounded-lg px-2 py-1 text-white"
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setPagina((p) => Math.max(1, p - 1))}
+                disabled={paginaSegura === 1}
+                className="px-3 py-1.5 rounded-lg bg-[#181818] border border-white/10 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              >
+                ‹ Anterior
+              </button>
+              <span className="px-3.5 py-1.5 rounded-lg bg-[#EAB308] text-black font-bold">
+                Página {paginaSegura}
+              </span>
+              <button
+                onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                disabled={paginaSegura === totalPaginas}
+                className="px-3 py-1.5 rounded-lg bg-[#181818] border border-white/10 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              >
+                Siguiente ›
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -830,7 +1088,7 @@ export default function ProveedoresClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <span className="text-sm font-semibold text-white">{toast}</span>
           </div>,

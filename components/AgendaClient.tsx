@@ -21,6 +21,7 @@ import {
   Bell,
   X,
   Trash2,
+  Lock,
 } from 'lucide-react';
 
 const MESES_LARGO = [
@@ -39,6 +40,7 @@ const MESES_LARGO = [
 ];
 
 const DIAS_SEMANA = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
+const DIAS_SEMANA_CORTOS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 function formatearFechaCorta(iso?: string | null) {
   if (!iso) return '—';
@@ -70,6 +72,10 @@ export default function AgendaClient({
   const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [filtroProyecto, setFiltroProyecto] = useState('Todos');
   const [filtroTipo, setFiltroTipo] = useState('Todos');
+  const [vistaRestringida, setVistaRestringida] = useState(false);
+
+  const [paginaLista, setPaginaLista] = useState(1);
+  const [filasPorPaginaLista, setFilasPorPaginaLista] = useState(10);
 
   const [modalVisita, setModalVisita] = useState(false);
   const [visitaEditando, setVisitaEditando] = useState<any | null>(null);
@@ -165,7 +171,6 @@ export default function AgendaClient({
     return () => clearInterval(timer);
   }, [visitas]);
 
-  // Bucle sonoro continuo + notificación de Windows
   useEffect(() => {
     if (!alarmaSonando) return;
 
@@ -195,7 +200,6 @@ export default function AgendaClient({
       if (filtroTipo !== 'Todos' && filtroTipo !== 'Visita') continue;
 
       const fechaIso = String(v.fecha || '').split('T')[0];
-      if (!fechaIso) continue;
 
       lista.push({
         uid: `vis-${v.id}`,
@@ -203,9 +207,11 @@ export default function AgendaClient({
         fecha: fechaIso,
         hora: v.horario || v.hora || '',
         titulo: v.titulo || v.motivo || 'Visita de obra',
-        subtitulo: v.tipo || 'Visita',
+        subtitulo: v.tipo || 'Visita de obra',
+        responsable: v.responsable || '',
         proyecto_codigo: v.proyecto_codigo || '',
         proyecto_nombre: v.proyecto_nombre || '',
+        estadoTexto: v.estado || 'Programada',
         realizada: v.estado === 'Realizada',
         alarma_activa: Boolean(v.alarma_activa),
         raw: v,
@@ -217,7 +223,6 @@ export default function AgendaClient({
       if (filtroTipo !== 'Todos' && filtroTipo !== 'Tarea') continue;
 
       const fechaIso = String(t.fecha_vencimiento || '').split('T')[0];
-      if (!fechaIso) continue;
 
       lista.push({
         uid: `tar-${t.id}`,
@@ -225,9 +230,11 @@ export default function AgendaClient({
         fecha: fechaIso,
         hora: '',
         titulo: t.titulo || 'Tarea',
-        subtitulo: t.rubro || 'Tarea',
+        subtitulo: 'Tarea',
+        responsable: t.responsable || '',
         proyecto_codigo: t.proyecto_codigo || '',
         proyecto_nombre: t.proyecto_nombre || '',
+        estadoTexto: t.estado || 'Por realizar',
         realizada: t.estado === 'Finalizado' || t.estado === 'Completada',
         alarma_activa: false,
         raw: t,
@@ -248,8 +255,10 @@ export default function AgendaClient({
         hora: '',
         titulo: `Entrega · ${p.nombre}`,
         subtitulo: 'Entrega de obra',
+        responsable: p.responsable || '',
         proyecto_codigo: p.codigo,
         proyecto_nombre: p.nombre,
+        estadoTexto: p.estado || 'En Curso',
         realizada: p.estado === 'Finalizado',
         alarma_activa: false,
         raw: p,
@@ -330,28 +339,66 @@ export default function AgendaClient({
     setFechaCursor(next);
   };
 
-  const visitasPendientesLista = useMemo(
-    () => visitas.filter((v) => v.estado !== 'Realizada'),
-    [visitas]
+  const eventosPendientes = useMemo(
+    () => eventosUnificados.filter((e) => !e.realizada),
+    [eventosUnificados]
   );
 
-  const visitasRealizadasLista = useMemo(
-    () => visitas.filter((v) => v.estado === 'Realizada'),
-    [visitas]
+  const eventosRealizados = useMemo(
+    () => eventosUnificados.filter((e) => e.realizada),
+    [eventosUnificados]
+  );
+
+  const listaActiva = pestana === 'pendientes' ? eventosPendientes : eventosRealizados;
+  const totalPaginasLista = Math.max(1, Math.ceil(listaActiva.length / filasPorPaginaLista));
+  const paginaSeguraLista = Math.min(paginaLista, totalPaginasLista);
+  const inicioIdxLista = (paginaSeguraLista - 1) * filasPorPaginaLista;
+  const eventosPaginadosLista = listaActiva.slice(
+    inicioIdxLista,
+    inicioIdxLista + filasPorPaginaLista
   );
 
   const hoyIso = new Date().toISOString().split('T')[0];
 
   return (
-    <div className="min-h-screen text-white p-8 font-sans">
-      <div className="mb-6">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
+      {/* CABECERA */}
+      <div className="mb-4 sm:mb-6">
         <h1 className="text-3xl font-extrabold tracking-tight text-white">Visitas y Agenda</h1>
         <p className="text-xs text-gray-400 mt-1">
           Visitas de obra, reuniones con clientes, coordinación de proveedores y calendario unificado
         </p>
+
+        {/* CONTROLES SUPERIORES EN MÓVIL (IMAGEN 2, 3 Y 4) */}
+        <div className="md:hidden mt-3 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setVistaRestringida(!vistaRestringida)}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              vistaRestringida
+                ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
+                : 'bg-[#181818] border-white/10 text-gray-200'
+            }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {vistaRestringida ? 'Mostrar datos' : 'Restringir vista'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTareaEditando(null);
+              setModalTarea(true);
+            }}
+            className="w-full py-2.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/15 text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#D4EE36]" /> Nueva tarea
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      {/* 4 TARJETAS KPI */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-5">
         <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
           <div className="text-xs text-gray-400">Eventos de {MESES_LARGO[mesActual]}</div>
           <div className="text-2xl font-extrabold text-white mt-1.5">{kpis.eventosMes}</div>
@@ -377,14 +424,26 @@ export default function AgendaClient({
         </div>
       </div>
 
-      <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
-        <div className="inline-flex items-center gap-1 border-b border-white/10">
+      {/* BARRA DE PESTAÑAS + BOTONES ACCIÓN */}
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-0 md:mb-5">
+        <div className="grid grid-cols-3 md:inline-flex w-full md:w-auto items-center gap-1 border-b border-white/10">
           {[
-            { id: 'calendario', label: 'Calendario', icon: CalendarIcon },
-            { id: 'pendientes', label: `Pendientes (${visitasPendientesLista.length})`, icon: Clock },
+            {
+              id: 'calendario',
+              label: 'Calendario',
+              mobileLabel: 'Calendario',
+              icon: CalendarIcon,
+            },
+            {
+              id: 'pendientes',
+              label: `Pendientes (${eventosPendientes.length})`,
+              mobileLabel: 'Pendientes',
+              icon: Clock,
+            },
             {
               id: 'realizadas',
-              label: `Realizadas (${visitasRealizadasLista.length})`,
+              label: `Realizadas (${eventosRealizados.length})`,
+              mobileLabel: 'Realizadas',
               icon: CheckCircle2,
             },
           ].map((tab) => {
@@ -394,20 +453,25 @@ export default function AgendaClient({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setPestana(tab.id as any)}
-                className={`px-4 py-2.5 rounded-t-xl text-xs font-extrabold inline-flex items-center gap-1.5 border border-b-0 transition-colors cursor-pointer ${
+                onClick={() => {
+                  setPestana(tab.id as any);
+                  setPaginaLista(1);
+                }}
+                className={`px-2.5 sm:px-4 py-2.5 rounded-t-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 border border-b-0 transition-colors cursor-pointer ${
                   activo
                     ? 'bg-[#181818] border-white/15 text-[#D4EE36]'
                     : 'border-transparent text-gray-400 hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" /> {tab.label}
+                <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="md:hidden">{tab.mobileLabel}</span>
+                <span className="hidden md:inline">{tab.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="hidden md:flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -432,10 +496,11 @@ export default function AgendaClient({
         </div>
       </div>
 
+      {/* PESTAÑA 1: CALENDARIO */}
       {pestana === 'calendario' && (
-        <div className="bg-[#181818] border border-white/10 rounded-2xl p-5 shadow-2xl">
+        <div className="bg-[#181818] border border-white/10 rounded-b-2xl md:rounded-2xl p-4 sm:p-5 shadow-2xl">
           <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-            <div className="flex items-center gap-4 text-xs font-bold text-gray-300">
+            <div className="flex items-center gap-3.5 sm:gap-4 text-xs font-bold text-gray-300">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#D4EE36]" /> Visita
               </span>
@@ -447,7 +512,7 @@ export default function AgendaClient({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
               <button
                 type="button"
                 onClick={() => setMostrarFiltros((v) => !v)}
@@ -456,7 +521,7 @@ export default function AgendaClient({
                 <SlidersHorizontal className="w-3.5 h-3.5" /> Filtros
               </button>
 
-              <div className="bg-[#222] border border-white/10 rounded-xl p-0.5 inline-flex">
+              <div className="hidden sm:inline-flex bg-[#222] border border-white/10 rounded-xl p-0.5">
                 {(['Mes', 'Semana'] as const).map((m) => (
                   <button
                     key={m}
@@ -505,7 +570,7 @@ export default function AgendaClient({
               <select
                 value={filtroProyecto}
                 onChange={(e) => setFiltroProyecto(e.target.value)}
-                className="bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-1.5 text-white font-semibold"
+                className="w-full sm:w-auto bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-2 text-white font-semibold"
               >
                 <option value="Todos">Proyecto: Todos</option>
                 {proyectos.map((p) => (
@@ -518,7 +583,7 @@ export default function AgendaClient({
               <select
                 value={filtroTipo}
                 onChange={(e) => setFiltroTipo(e.target.value)}
-                className="bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-1.5 text-white font-semibold"
+                className="w-full sm:w-auto bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-2 text-white font-semibold"
               >
                 <option value="Todos">Tipo: Todos</option>
                 <option value="Visita">Solo Visitas</option>
@@ -530,12 +595,13 @@ export default function AgendaClient({
 
           <div className="border border-white/10 rounded-xl overflow-hidden">
             <div className="grid grid-cols-7 bg-[#141414] border-b border-white/10">
-              {DIAS_SEMANA.map((d) => (
+              {DIAS_SEMANA.map((d, idx) => (
                 <div
-                  key={d}
-                  className="px-3 py-2.5 text-[11px] font-extrabold text-gray-400 border-r border-white/10 last:border-r-0"
+                  key={`${d}-${idx}`}
+                  className="px-1 sm:px-3 py-2.5 text-center sm:text-left text-[11px] font-extrabold text-gray-400 border-r border-white/10 last:border-r-0"
                 >
-                  {d}
+                  <span className="sm:hidden">{DIAS_SEMANA_CORTOS[idx]}</span>
+                  <span className="hidden sm:inline">{d}</span>
                 </div>
               ))}
             </div>
@@ -553,11 +619,11 @@ export default function AgendaClient({
                       setFechaNuevaVisita(celda.iso);
                       setModalVisita(true);
                     }}
-                    className={`min-h-[118px] p-2 border-r border-b border-white/10 last:border-r-0 transition-colors cursor-pointer hover:bg-white/[0.03] ${
+                    className={`min-h-[62px] sm:min-h-[118px] p-1.5 sm:p-2 border-r border-b border-white/10 last:border-r-0 transition-colors cursor-pointer hover:bg-white/[0.03] ${
                       celda.esMesActual ? 'bg-[#161616]' : 'bg-[#121212]/70'
                     }`}
                   >
-                    <div className="flex justify-between items-center mb-1.5">
+                    <div className="flex flex-col sm:flex-row justify-between items-center mb-1">
                       <span
                         className={`text-xs font-extrabold ${
                           esHoy
@@ -571,13 +637,32 @@ export default function AgendaClient({
                       </span>
 
                       {eventosDia.length > 0 && (
-                        <span className="bg-white/10 text-gray-300 text-[10px] font-bold px-1.5 py-0.2 rounded">
-                          {eventosDia.length}
-                        </span>
+                        <>
+                          {/* Puntos de color en móvil */}
+                          <div className="flex sm:hidden items-center gap-1 mt-1">
+                            {eventosDia.slice(0, 3).map((ev) => (
+                              <span
+                                key={ev.uid}
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  ev.clase === 'Visita'
+                                    ? 'bg-[#D4EE36]'
+                                    : ev.clase === 'Tarea'
+                                    ? 'bg-sky-400'
+                                    : 'bg-emerald-400'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          {/* Contador en desktop */}
+                          <span className="hidden sm:inline bg-white/10 text-gray-300 text-[10px] font-bold px-1.5 py-0.2 rounded">
+                            {eventosDia.length}
+                          </span>
+                        </>
                       )}
                     </div>
 
-                    <div className="space-y-1">
+                    {/* Tarjetas detalladas en desktop */}
+                    <div className="hidden sm:block space-y-1">
                       {eventosDia.map((ev) => {
                         const estiloCard =
                           ev.clase === 'Visita'
@@ -646,102 +731,236 @@ export default function AgendaClient({
         </div>
       )}
 
-      {pestana === 'pendientes' && (
-        <div className="bg-[#181818] border border-white/10 rounded-2xl p-6 space-y-3">
-          {visitasPendientesLista.length === 0 ? (
+      {/* PESTAÑAS 2 Y 3: PENDIENTES / REALIZADAS (IMAGEN 3 Y 4) */}
+      {(pestana === 'pendientes' || pestana === 'realizadas') && (
+        <div className="bg-[#181818] border border-white/10 rounded-b-2xl md:rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-xs font-bold text-gray-300">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#D4EE36]" /> Visita
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-400" /> Tarea
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> Entrega de obra
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setMostrarFiltros((v) => !v)}
+              className="bg-[#222] hover:bg-white/10 border border-white/10 text-white px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" /> Filtros
+            </button>
+          </div>
+
+          {mostrarFiltros && (
+            <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-[#121212] border border-white/10 text-xs">
+              <select
+                value={filtroProyecto}
+                onChange={(e) => {
+                  setFiltroProyecto(e.target.value);
+                  setPaginaLista(1);
+                }}
+                className="w-full sm:w-auto bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-2 text-white font-semibold"
+              >
+                <option value="Todos">Proyecto: Todos</option>
+                {proyectos.map((p) => (
+                  <option key={p.codigo} value={p.codigo}>
+                    {p.codigo} · {p.nombre}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={filtroTipo}
+                onChange={(e) => {
+                  setFiltroTipo(e.target.value);
+                  setPaginaLista(1);
+                }}
+                className="w-full sm:w-auto bg-[#1C1C1C] border border-gray-700 rounded-lg px-3 py-2 text-white font-semibold"
+              >
+                <option value="Todos">Tipo: Todos</option>
+                <option value="Visita">Solo Visitas</option>
+                <option value="Tarea">Solo Tareas</option>
+                <option value="Entrega">Solo Entregas de obra</option>
+              </select>
+            </div>
+          )}
+
+          {eventosPaginadosLista.length === 0 ? (
             <p className="text-xs text-gray-400 text-center py-8">
-              No hay visitas pendientes programadas.
+              {pestana === 'pendientes'
+                ? 'No hay visitas o tareas pendientes.'
+                : 'Aún no hay visitas o tareas realizadas.'}
             </p>
           ) : (
-            visitasPendientesLista.map((v) => (
-              <div
-                key={v.id}
-                onClick={() => {
-                  setVisitaEditando(v);
-                  setModalVisita(true);
-                }}
-                className="bg-[#121212] border border-white/10 hover:border-white/25 rounded-xl p-4 flex flex-wrap justify-between items-center gap-3 cursor-pointer"
-              >
-                <div>
-                  <div className="text-sm font-extrabold text-white flex items-center gap-2">
-                    <span>{v.titulo || v.motivo}</span>
-                    {v.alarma_activa && (
-                      <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-bold inline-flex items-center gap-1">
-                        <Bell className="w-3 h-3" /> {formatearFechaCorta(v.alarma_fecha)}{' '}
-                        {v.alarma_hora}
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xs text-gray-400 mt-0.5">
-                    {formatearFechaCorta(v.fecha)} {v.horario ? `· ${v.horario} hs` : ''} ·{' '}
-                    {v.proyecto_codigo || 'General'} {v.responsable ? `· ${v.responsable}` : ''}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full bg-amber-950/70 border border-amber-700/50 text-[#EAB308] text-xs font-bold">
-                    {v.estado || 'Programada'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      eliminarVisitaRapido(v);
+            <div className="space-y-3">
+              {eventosPaginadosLista.map((ev) => {
+                const vencida = !ev.realizada && ev.fecha && ev.fecha < hoyIso;
+                const badgeTipo =
+                  ev.clase === 'Visita'
+                    ? 'bg-amber-950/70 border-amber-600/50 text-[#EAB308]'
+                    : ev.clase === 'Tarea'
+                    ? 'bg-sky-950/70 border-sky-600/50 text-sky-300'
+                    : 'bg-emerald-950/70 border-emerald-600/50 text-emerald-300';
+
+                return (
+                  <div
+                    key={ev.uid}
+                    onClick={() => {
+                      if (ev.clase === 'Visita') {
+                        setVisitaEditando(ev.raw);
+                        setModalVisita(true);
+                      } else if (ev.clase === 'Tarea') {
+                        setTareaEditando(ev.raw);
+                        setModalTarea(true);
+                      }
                     }}
-                    title="Enviar a papelera"
-                    className="p-2 rounded-xl border border-white/10 hover:border-rose-500/40 hover:bg-rose-500/15 text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
+                    className="bg-[#121212] border border-white/10 hover:border-white/25 rounded-2xl p-4 space-y-3 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className={`px-2.5 py-0.5 rounded-full border font-extrabold text-[11px] ${badgeTipo}`}>
+                        {ev.clase}
+                      </span>
+                      <span className="text-gray-300 font-semibold">
+                        {ev.fecha ? formatearFechaCorta(ev.fecha) : 'Sin fecha'}
+                        {ev.hora ? ` · ${ev.hora} hs` : ''}
+                      </span>
+                      {vencida && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-rose-950/80 border border-rose-700/60 text-rose-400 text-[11px] font-bold">
+                          Vencida
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-sm font-extrabold text-white leading-snug">
+                        {vistaRestringida ? '••••••••••••' : ev.titulo}
+                      </div>
+                      <div className="text-xs text-gray-400 mt-1">
+                        {ev.subtitulo}
+                        {ev.proyecto_codigo ? ` · ${ev.proyecto_codigo}` : ''}
+                        {ev.proyecto_nombre ? ` · ${ev.proyecto_nombre}` : ''}
+                        {ev.responsable ? ` · ${ev.responsable}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold ${
+                          ev.realizada
+                            ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
+                            : 'bg-[#1C1C1C] border-white/10 text-gray-200'
+                        }`}
+                      >
+                        {ev.realizada ? 'Finalizado' : ev.estadoTexto}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (ev.clase === 'Visita') {
+                              setVisitaEditando(ev.raw);
+                              setModalVisita(true);
+                            } else if (ev.clase === 'Tarea') {
+                              setTareaEditando(ev.raw);
+                              setModalTarea(true);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                        >
+                          Abrir ficha
+                        </button>
+
+                        {(ev.clase === 'Visita' || ev.clase === 'Tarea') && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (ev.clase === 'Visita') eliminarVisitaRapido(ev.raw);
+                              else eliminarTareaRapido(ev.raw);
+                            }}
+                            className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
+
+          {/* PAGINACIÓN */}
+          <div className="pt-3 border-t border-white/10 flex flex-wrap justify-between items-center gap-3 text-xs text-gray-400">
+            <div className="flex items-center gap-2">
+              <span>
+                Mostrando{' '}
+                <strong className="text-white">
+                  {listaActiva.length === 0 ? 0 : inicioIdxLista + 1}–
+                  {Math.min(inicioIdxLista + filasPorPaginaLista, listaActiva.length)}
+                </strong>{' '}
+                de <strong className="text-white">{listaActiva.length}</strong>
+              </span>
+              <span>·</span>
+              <span>Filas por página:</span>
+              <select
+                value={filasPorPaginaLista}
+                onChange={(e) => {
+                  setFilasPorPaginaLista(Number(e.target.value));
+                  setPaginaLista(1);
+                }}
+                className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={paginaSeguraLista <= 1}
+                onClick={() => setPaginaLista((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 cursor-pointer"
+              >
+                ‹ Anterior
+              </button>
+              <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
+                Página {paginaSeguraLista}
+              </span>
+              <button
+                type="button"
+                disabled={paginaSeguraLista >= totalPaginasLista}
+                onClick={() => setPaginaLista((p) => Math.min(totalPaginasLista, p + 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 cursor-pointer"
+              >
+                Siguiente ›
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {pestana === 'realizadas' && (
-        <div className="bg-[#181818] border border-white/10 rounded-2xl p-6 space-y-3">
-          {visitasRealizadasLista.length === 0 ? (
-            <p className="text-xs text-gray-400 text-center py-8">
-              Aún no hay visitas marcadas como realizadas.
-            </p>
-          ) : (
-            visitasRealizadasLista.map((v) => (
-              <div
-                key={v.id}
-                onClick={() => {
-                  setVisitaEditando(v);
-                  setModalVisita(true);
-                }}
-                className="bg-[#121212] border border-white/10 hover:border-white/25 rounded-xl p-4 flex flex-wrap justify-between items-center gap-3 cursor-pointer"
-              >
-                <div>
-                  <div className="text-sm font-extrabold text-white">{v.titulo || v.motivo}</div>
-                  <div className="text-xs text-gray-400 mt-0.5">
-                    {formatearFechaCorta(v.fecha)} · {v.proyecto_codigo || 'General'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-700/50 text-emerald-400 text-xs font-bold">
-                    Realizada
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      eliminarVisitaRapido(v);
-                    }}
-                    title="Enviar a papelera"
-                    className="p-2 rounded-xl border border-white/10 hover:border-rose-500/40 hover:bg-rose-500/15 text-gray-400 hover:text-rose-400 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
+      {/* BOTÓN FLOTANTE + AGENDAR VISITA EN MÓVIL (ENCIMA DEL DOCK INFERIOR) */}
+      <button
+        type="button"
+        onClick={() => {
+          setVisitaEditando(null);
+          setFechaNuevaVisita('');
+          setModalVisita(true);
+        }}
+        className="md:hidden fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+      >
+        <Plus className="w-4 h-4 stroke-[2.5]" /> Agendar visita
+      </button>
 
       <ModalVisita
         abierto={modalVisita}
@@ -826,7 +1045,7 @@ export default function AgendaClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <span className="text-sm font-semibold text-white">{toast}</span>
           </div>,

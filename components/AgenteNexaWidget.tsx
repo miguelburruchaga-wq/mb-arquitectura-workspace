@@ -134,7 +134,7 @@ export default function AgenteNexaWidget() {
           type="button"
           onClick={() => setAbierto(true)}
           title="Nexa IA · Copiloto del estudio"
-          className="fixed bottom-24 xl:bottom-6 right-4 xl:right-6 z-[9990] bg-[#161616] hover:bg-[#202020] border-2 border-[#D4EE36] text-white w-12 h-12 xl:w-auto xl:h-auto xl:px-4 xl:py-3 rounded-full shadow-[0_10px_30px_rgba(0,0,0,0.75)] flex items-center justify-center xl:gap-2.5 cursor-pointer transition-transform hover:scale-105 group"
+          className="fixed bottom-40 xl:bottom-6 right-4 xl:right-6 z-[9990] bg-[#161616] hover:bg-[#202020] border-2 border-[#D4EE36] text-white w-12 h-12 xl:w-auto xl:h-auto xl:px-4 xl:py-3 rounded-full shadow-[0_10px_30px_rgba(0,0,0,0.75)] flex items-center justify-center xl:gap-2.5 cursor-pointer transition-transform hover:scale-105 group"
         >
           <span className="w-8 h-8 rounded-full bg-[#D4EE36] text-black flex items-center justify-center font-black shadow flex-shrink-0">
             <Sparkles className="w-4 h-4" />
