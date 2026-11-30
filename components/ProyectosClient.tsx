@@ -22,6 +22,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 export const ETAPAS_OBRA = [
@@ -100,8 +102,11 @@ export default function ProyectosClient({
   const [filtroEstado, setFiltroEstado] = useState('Todos');
   const [filtroEtapa, setFiltroEtapa] = useState('Todas');
   const [filtroResponsable, setFiltroResponsable] = useState('Todos');
+  const [filtroPeriodoMovil, setFiltroPeriodoMovil] = useState('Todos');
   const [menuPestanasMovil, setMenuPestanasMovil] = useState(false);
   const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
+  const [paginaMovil, setPaginaMovil] = useState(1);
+  const [filasPorPaginaMovil, setFilasPorPaginaMovil] = useState(10);
 
   // Serie Índice CAC desde API CAMARCO
   const [serieCAC, setSerieCAC] = useState<{ periodo: string; etiqueta: string; valor: number }[]>([
@@ -413,6 +418,10 @@ export default function ProyectosClient({
   };
 
   const proyectosFiltrados = useMemo(() => {
+    const ahora = new Date();
+    const ymActual = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}`;
+    const anioActual = String(ahora.getFullYear());
+
     return proyectos.filter((p) => {
       const q = busqueda.trim().toLowerCase();
       const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
@@ -432,9 +441,32 @@ export default function ProyectosClient({
       if (filtroEstado !== 'Todos' && estadoNorm !== filtroEstado) return false;
       if (filtroEtapa !== 'Todas' && etapaNorm !== filtroEtapa) return false;
       if (filtroResponsable !== 'Todos' && p.responsable !== filtroResponsable) return false;
+
+      if (filtroPeriodoMovil === 'Este mes') {
+        const f = String(p.fecha_inicio || p.created_at || '');
+        if (!f.startsWith(ymActual)) return false;
+      } else if (filtroPeriodoMovil === 'Este año') {
+        const f = String(p.fecha_inicio || p.created_at || '');
+        if (!f.startsWith(anioActual)) return false;
+      }
+
       return true;
     });
-  }, [proyectos, busqueda, filtroEstado, filtroEtapa, filtroResponsable]);
+  }, [proyectos, busqueda, filtroEstado, filtroEtapa, filtroResponsable, filtroPeriodoMovil]);
+
+  const totalPaginasMovil = Math.max(1, Math.ceil(proyectosFiltrados.length / filasPorPaginaMovil));
+  const paginaSeguraMovil = Math.min(paginaMovil, totalPaginasMovil);
+  const inicioIdxMovil = (paginaSeguraMovil - 1) * filasPorPaginaMovil;
+  const proyectosPaginadosMovil = proyectosFiltrados.slice(
+    inicioIdxMovil,
+    inicioIdxMovil + filasPorPaginaMovil
+  );
+
+  const filtrosActivosMovilCount =
+    (filtroEstado !== 'Todos' ? 1 : 0) +
+    (filtroEtapa !== 'Todas' ? 1 : 0) +
+    (filtroResponsable !== 'Todos' ? 1 : 0) +
+    (filtroPeriodoMovil !== 'Todos' ? 1 : 0);
 
   const rangoCronograma = useMemo(() => {
     const fechas: number[] = [Date.now()];
@@ -614,32 +646,51 @@ export default function ProyectosClient({
         </div>
 
         {/* BUSCADOR + BOTÓN FILTROS */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar proyecto por código (OBR-2026)..."
-              className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
-            />
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={busqueda}
+                onChange={(e) => {
+                  setBusqueda(e.target.value);
+                  setPaginaMovil(1);
+                }}
+                placeholder="Buscar proyecto por código (OBR-2026)..."
+                className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
+                filtrosMovilAbiertos || filtrosActivosMovilCount > 0
+                  ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
+                  : 'bg-[#121212] border-white/10 text-gray-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Filtros{filtrosActivosMovilCount > 0 ? ` (${filtrosActivosMovilCount})` : ''}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
-            className="bg-[#121212] border border-white/10 px-3 py-2 rounded-xl text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" /> Filtros
-          </button>
+
+          <div className="text-right text-xs text-gray-400">
+            {proyectosFiltrados.length}{' '}
+            {proyectosFiltrados.length === 1 ? 'proyecto' : 'proyectos'}
+          </div>
         </div>
 
+        {/* PANEL DESPLEGABLE DE FILTROS EN MÓVIL */}
         {filtrosMovilAbiertos && (
-          <div className="grid grid-cols-1 gap-2 bg-[#121212] p-3 rounded-xl border border-white/10">
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
             <select
               value={filtroEstado}
-              onChange={(e) => setFiltroEstado(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+              onChange={(e) => {
+                setFiltroEstado(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
             >
               <option value="Todos">Estado: Todos</option>
               <option value="En Curso">En Curso</option>
@@ -648,8 +699,11 @@ export default function ProyectosClient({
             </select>
             <select
               value={filtroEtapa}
-              onChange={(e) => setFiltroEtapa(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-2 text-xs text-white"
+              onChange={(e) => {
+                setFiltroEtapa(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
             >
               <option value="Todas">Etapa: Todas</option>
               {ETAPAS_OBRA.map((et) => (
@@ -658,27 +712,53 @@ export default function ProyectosClient({
                 </option>
               ))}
             </select>
+            <select
+              value={filtroResponsable}
+              onChange={(e) => {
+                setFiltroResponsable(e.target.value);
+                setPaginaMovil(1);
+              }}
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <option value="Todos">Responsable: Todos</option>
+              {equipo.map((m) => (
+                <option key={m.id} value={m.nombre}>
+                  {m.nombre}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-2">
+              <CalendarIcon className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+              <select
+                value={filtroPeriodoMovil}
+                onChange={(e) => {
+                  setFiltroPeriodoMovil(e.target.value);
+                  setPaginaMovil(1);
+                }}
+                className="flex-1 bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+              >
+                <option value="Todos">Período: Todos</option>
+                <option value="Este mes">Período: Este mes</option>
+                <option value="Este año">Período: Este año</option>
+              </select>
+            </div>
           </div>
         )}
 
-        <div className="flex justify-between items-center text-xs">
+        <div className="flex justify-between items-center text-xs pt-1">
           <span className="font-extrabold text-white">
             Proyectos ({proyectosFiltrados.length})
-          </span>
-          <span className="text-gray-400">
-            {proyectosFiltrados.length}{' '}
-            {proyectosFiltrados.length === 1 ? 'proyecto' : 'proyectos'}
           </span>
         </div>
 
         {/* LISTA DE TARJETAS LIMPIAS EN MÓVIL */}
         <div className="divide-y divide-white/10">
-          {proyectosFiltrados.length === 0 ? (
+          {proyectosPaginadosMovil.length === 0 ? (
             <div className="py-8 text-center text-xs text-gray-400">
               No hay proyectos con los filtros actuales.
             </div>
           ) : (
-            proyectosFiltrados.map((p) => {
+            proyectosPaginadosMovil.map((p) => {
               const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa);
               const estadoNorm =
                 etapaNorm === 'Entrega Final'
@@ -697,7 +777,7 @@ export default function ProyectosClient({
                         {estadoNorm}
                       </span>
                     </div>
-                    <div className="text-[11px] text-gray-400 mt-1 truncate">
+                    <div className="text-[11px] text-gray-400 mt-1 leading-snug">
                       {p.codigo} · {p.cliente_nombre || 'Sin cliente'} · {etapaNorm}
                     </div>
                   </Link>
@@ -723,11 +803,61 @@ export default function ProyectosClient({
           )}
         </div>
 
+        {/* PAGINACIÓN MÓVIL */}
+        <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs text-gray-400">
+          <div className="flex items-center gap-2">
+            <span>
+              Mostrando{' '}
+              <strong className="text-white">
+                {proyectosFiltrados.length === 0 ? 0 : inicioIdxMovil + 1}–
+                {Math.min(inicioIdxMovil + filasPorPaginaMovil, proyectosFiltrados.length)}
+              </strong>{' '}
+              de <strong className="text-white">{proyectosFiltrados.length}</strong>
+            </span>
+            <span>·</span>
+            <span>Filas por página:</span>
+            <select
+              value={filasPorPaginaMovil}
+              onChange={(e) => {
+                setFilasPorPaginaMovil(Number(e.target.value));
+                setPaginaMovil(1);
+              }}
+              className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={paginaSeguraMovil <= 1}
+              onClick={() => setPaginaMovil((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
+            </button>
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
+              Página {paginaSeguraMovil}
+            </span>
+            <button
+              type="button"
+              disabled={paginaSeguraMovil >= totalPaginasMovil}
+              onClick={() => setPaginaMovil((p) => Math.min(totalPaginasMovil, p + 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+            >
+              Siguiente <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
         {/* BOTÓN FLOTANTE + NUEVO PROYECTO ENCIMA DEL DOCK INFERIOR */}
         <button
           type="button"
           onClick={abrirModalNuevo}
-          className="fixed bottom-24 left-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+          className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
         </button>
@@ -1675,7 +1805,7 @@ export default function ProyectosClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <span className="text-sm font-semibold text-white">{toast}</span>
           </div>,

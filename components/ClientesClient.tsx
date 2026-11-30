@@ -180,7 +180,6 @@ export default function ClientesClient({
     }
   };
 
-  // Estadísticas y métricas por cliente
   const datosEnriquecidos = useMemo(() => {
     return clientes.map((c) => {
       const proysCliente = proyectos.filter(
@@ -211,7 +210,6 @@ export default function ClientesClient({
     });
   }, [clientes, proyectos, movimientos]);
 
-  // 4 KPI superiores
   const kpis = useMemo(() => {
     let activos = 0;
     let enConsulta = 0;
@@ -276,9 +274,9 @@ export default function ClientesClient({
   const filtrosActivosCount = (filtroEstado !== 'Todos' ? 1 : 0) + (filtroTipo !== 'Todos' ? 1 : 0);
 
   return (
-    <div className="min-h-screen text-white p-4 sm:p-8 font-sans space-y-6">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans space-y-5">
       {/* 1. CABECERA + 4 TARJETAS KPI */}
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="flex flex-wrap justify-between items-start gap-4">
           <div>
             <h1 className="text-3xl font-extrabold tracking-tight text-white">Clientes</h1>
@@ -290,32 +288,32 @@ export default function ClientesClient({
           <button
             type="button"
             onClick={abrirModalNuevo}
-            className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-5 py-2.5 rounded-xl font-extrabold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg transition-colors"
+            className="hidden md:inline-flex bg-[#D4EE36] hover:bg-[#c3de28] text-black px-5 py-2.5 rounded-xl font-extrabold text-xs items-center gap-2 cursor-pointer shadow-lg transition-colors"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo cliente
           </button>
         </div>
 
         {/* 4 TARJETAS KPI */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
             <div className="text-xs text-gray-400 font-medium">Activos</div>
-            <div className="text-2xl font-extrabold text-emerald-400 mt-1.5">{kpis.activos}</div>
+            <div className="text-2xl font-extrabold text-emerald-400 mt-1">{kpis.activos}</div>
           </div>
 
-          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
             <div className="text-xs text-gray-400 font-medium">En consulta / Presupuesto</div>
-            <div className="text-2xl font-extrabold text-[#D4EE36] mt-1.5">{kpis.enConsulta}</div>
+            <div className="text-2xl font-extrabold text-[#D4EE36] mt-1">{kpis.enConsulta}</div>
           </div>
 
-          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
             <div className="text-xs text-gray-400 font-medium">Con proyecto asignado</div>
-            <div className="text-2xl font-extrabold text-[#EAB308] mt-1.5">{kpis.conProyecto}</div>
+            <div className="text-2xl font-extrabold text-[#EAB308] mt-1">{kpis.conProyecto}</div>
           </div>
 
-          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-5">
+          <div className="bg-[#181818] border border-white/10 rounded-2xl p-4">
             <div className="text-xs text-gray-400 font-medium">Con saldo pendiente</div>
-            <div className="text-2xl font-extrabold text-rose-500 mt-1.5">
+            <div className="text-2xl font-extrabold text-rose-500 mt-1">
               {kpis.conSaldoPendiente}
             </div>
           </div>
@@ -323,11 +321,11 @@ export default function ClientesClient({
       </div>
 
       {/* 2. DIRECTORIO DE CLIENTES */}
-      <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-6 shadow-xl space-y-5">
+      <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 sm:p-6 shadow-xl space-y-4">
         {/* BARRA BÚSQUEDA + FILTROS + ACCIONES */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
-            <div className="relative flex-1 min-w-[220px] max-w-md">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+          <div className="flex items-center gap-2 flex-1">
+            <div className="relative flex-1 md:max-w-md">
               <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -336,17 +334,17 @@ export default function ClientesClient({
                   setBusqueda(e.target.value);
                   setPagina(1);
                 }}
-                placeholder="Buscar cliente por código (CLI-001), nombre, CUIT/DNI, email o teléfono..."
-                className="w-full bg-[#121212] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
+                placeholder="Buscar cliente por código (CLI-001)..."
+                className="w-full bg-[#121212] border border-white/10 rounded-xl pl-10 pr-3 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setMostrarFiltros(!mostrarFiltros)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
                 mostrarFiltros || filtrosActivosCount > 0
-                  ? 'bg-[#D4EE36]/15 border-[#D4EE36]/50 text-[#D4EE36]'
+                  ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
                   : 'bg-[#121212] hover:bg-white/5 border-white/10 text-gray-200'
               }`}
             >
@@ -356,7 +354,7 @@ export default function ClientesClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-gray-400 mr-1">
+            <span className="text-xs text-gray-400 w-full md:w-auto md:mr-1">
               {clientesFiltrados.length}{' '}
               {clientesFiltrados.length === 1 ? 'cliente' : 'clientes'}
             </span>
@@ -366,7 +364,7 @@ export default function ClientesClient({
               onClick={abrirModalNuevo}
               className="bg-[#121212] hover:bg-white/10 border border-white/10 text-gray-200 px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Upload className="w-3.5 h-3.5" /> Importar
+              <Upload className="w-3.5 h-3.5 text-[#D4EE36]" /> Importar
             </button>
 
             <button
@@ -374,7 +372,7 @@ export default function ClientesClient({
               onClick={exportarCsv}
               className="bg-[#121212] hover:bg-white/10 border border-white/10 text-gray-200 px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" /> Exportar
+              <Download className="w-3.5 h-3.5 text-emerald-400" /> Exportar
             </button>
 
             <button
@@ -392,16 +390,16 @@ export default function ClientesClient({
           </div>
         </div>
 
-        {/* PANEL DESPLEGABLE DE FILTROS */}
+        {/* PANEL DESPLEGABLE DE FILTROS (IMAGEN 2) */}
         {mostrarFiltros && (
-          <div className="bg-[#121212] border border-white/10 rounded-xl p-3.5 flex flex-wrap items-center gap-3">
+          <div className="pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <select
               value={filtroEstado}
               onChange={(e) => {
                 setFiltroEstado(e.target.value);
                 setPagina(1);
               }}
-              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white cursor-pointer"
             >
               <option value="Todos">Estado: Todos</option>
               <option value="Activo">Activo</option>
@@ -415,7 +413,7 @@ export default function ClientesClient({
                 setFiltroTipo(e.target.value);
                 setPagina(1);
               }}
-              className="bg-[#181818] border border-white/10 rounded-lg px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white cursor-pointer"
             >
               <option value="Todos">Tipo: Todos</option>
               <option value="Comitente Particular">Comitente Particular</option>
@@ -423,24 +421,73 @@ export default function ClientesClient({
               <option value="Fideicomiso">Fideicomiso</option>
               <option value="Comercio / Corporativo">Comercio / Corporativo</option>
             </select>
-
-            {filtrosActivosCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFiltroEstado('Todos');
-                  setFiltroTipo('Todos');
-                }}
-                className="text-xs font-bold text-[#D4EE36] hover:underline cursor-pointer"
-              >
-                Limpiar filtros
-              </button>
-            )}
           </div>
         )}
 
-        {/* TABLA DE CLIENTES */}
-        <div className="overflow-x-auto">
+        {/* VISTA TARJETAS MÓVIL (< 768px — IMAGEN 1 Y 2) */}
+        <div className="md:hidden divide-y divide-white/10 border-t border-white/10">
+          {clientesPaginados.length === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              No se encontraron clientes con los filtros seleccionados.
+            </div>
+          ) : (
+            clientesPaginados.map((c) => {
+              const esActivo = String(c.estado || '').toLowerCase() === 'activo';
+              return (
+                <div
+                  key={c.id}
+                  onClick={() => abrirModalEditar(c)}
+                  className="py-4 flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-extrabold text-white">{c.nombre}</span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${
+                          esActivo
+                            ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
+                            : 'bg-sky-950/70 border-sky-700/50 text-sky-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            esActivo ? 'bg-emerald-400' : 'bg-sky-400'
+                          }`}
+                        />
+                        {c.estado || 'Prospecto'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-gray-400 mt-1 leading-snug">
+                      {vistaRestringida ? '••••••••••' : c.telefono || 'Sin teléfono'} ·{' '}
+                      {c.tipo || 'Comitente Particular'}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <Link
+                      href={`/clientes/${c.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="px-3 py-2 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white"
+                    >
+                      Abrir ficha
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={(e) => eliminarCliente(e, c)}
+                      className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* TABLA DESKTOP (>= 768px) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-white/10 text-[11px] font-bold text-gray-400">
@@ -511,7 +558,7 @@ export default function ClientesClient({
                             onClick={(e) => e.stopPropagation()}
                             className="px-3 py-1.5 rounded-xl bg-[#121212] hover:bg-white/10 border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1 transition-colors"
                           >
-                            Abrir ficha <ArrowRight className="w-3 h-3 hidden sm:inline" />
+                            Abrir ficha <ArrowRight className="w-3 h-3" />
                           </Link>
 
                           <button
@@ -568,7 +615,7 @@ export default function ClientesClient({
             >
               <ChevronLeft className="w-3.5 h-3.5" /> Anterior
             </button>
-            <span className="px-3 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
+            <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
               Página {paginaSegura}
             </span>
             <button
@@ -583,12 +630,21 @@ export default function ClientesClient({
         </div>
       </div>
 
+      {/* BOTÓN FLOTANTE + NUEVO CLIENTE EN MÓVIL (ENCIMA DEL DOCK INFERIOR) */}
+      <button
+        type="button"
+        onClick={abrirModalNuevo}
+        className="md:hidden fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+      >
+        <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo cliente
+      </button>
+
       {/* MODAL NUEVO / EDITAR CLIENTE */}
       {modalAbierto &&
         montado &&
         createPortal(
           <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
-            <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-4">
+            <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto">
               <div className="flex justify-between items-center">
                 <h2 className="text-base font-extrabold text-white">
                   {clienteEditando ? 'Editar Cliente' : 'Nuevo Cliente'}
@@ -742,7 +798,7 @@ export default function ClientesClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <span className="text-sm font-semibold text-white">{toast}</span>
           </div>,

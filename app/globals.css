@@ -124,7 +124,31 @@ html[data-theme="oscuro"] body {
 .border-\[\#EAB308\] {
   border-color: var(--accent) !important;
 }
+/* Conectar tonos lima #D4EE36 a la paleta activa en PC y Móvil */
+.bg-\[\#D4EE36\] {
+  background-color: var(--accent) !important;
+  color: var(--accent-fg) !important;
+}
 
+.hover\:bg-\[\#c3de28\]:hover,
+.hover\:bg-\[\#C3DE22\]:hover {
+  background-color: var(--accent-hover) !important;
+}
+
+.text-\[\#D4EE36\] {
+  color: var(--accent) !important;
+}
+
+.border-\[\#D4EE36\],
+.border-\[\#D4EE36\]\/50,
+.border-\[\#D4EE36\]\/60 {
+  border-color: var(--accent) !important;
+}
+
+html[data-theme="claro"] main .text-\[\#D4EE36\] {
+  color: var(--accent) !important;
+  filter: brightness(0.75);
+}
 /* En Modo Claro, los botones principales usan el color de la paleta activa con texto e íconos oscuros legibles */
 html[data-theme="claro"] main button.bg-\[\#EAB308\],
 html[data-theme="claro"] main a.bg-\[\#EAB308\],

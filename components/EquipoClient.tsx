@@ -54,17 +54,14 @@ export default function EquipoClient({
   const [pagina, setPagina] = useState(1);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
 
-  // Modal Sumar / Editar Integrante
   const [modalAbierto, setModalAbierto] = useState(false);
   const [editando, setEditando] = useState<any | null>(null);
   const [cargando, setCargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Modal Confirmar Envío a Papelera
   const [integranteAEliminar, setIntegranteAEliminar] = useState<any | null>(null);
   const [eliminando, setEliminando] = useState(false);
 
-  // Campos del formulario
   const [fotoUrl, setFotoUrl] = useState('');
   const [nombre, setNombre] = useState('');
   const [rol, setRol] = useState('Arquitecto Proyectista');
@@ -277,14 +274,14 @@ export default function EquipoClient({
   );
 
   return (
-    <div className="min-h-screen text-white p-8 font-sans">
+    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
       {/* CABECERA */}
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
+      <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-4 mb-5">
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight">
             Equipo e Integrantes del Estudio
           </h1>
-          <p className="text-sm text-gray-300 mt-1">
+          <p className="text-xs sm:text-sm text-gray-300 mt-1">
             Identificá a cada profesional con su foto y rol para asignarlos como responsables en
             obras, tareas y mencionarlos con @Nombre en los proyectos
           </p>
@@ -296,17 +293,18 @@ export default function EquipoClient({
             onClick={() => setVistaRestringida(!vistaRestringida)}
             className={`border px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
               vistaRestringida
-                ? 'bg-[#EAB308]/15 border-[#EAB308]/40 text-[#EAB308]'
+                ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
                 : 'bg-[#242424]/85 hover:bg-white/10 border-white/10 text-gray-200'
             }`}
           >
-            <Lock className="w-3.5 h-3.5" /> Restringir vista
+            <Lock className="w-3.5 h-3.5" />
+            {vistaRestringida ? 'Mostrar datos' : 'Restringir vista'}
           </button>
 
           <button
             type="button"
             onClick={abrirModalNuevo}
-            className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)] cursor-pointer"
+            className="hidden md:flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-sm items-center gap-2 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)] cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" /> Sumar integrante / Invitar
           </button>
@@ -314,13 +312,15 @@ export default function EquipoClient({
       </div>
 
       {/* DIRECTORIO DE INTEGRANTES */}
-      <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-6 shadow-2xl">
+      <div className="bg-[#242424]/85 backdrop-blur-md border border-white/10 rounded-2xl p-4 sm:p-6 shadow-2xl">
         <div className="mb-5">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#EAB308]" />
-            Directorio de Integrantes, Responsables e Invitados ({equipoInicial.length})
+            <Users className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+            <span>
+              Directorio de Integrantes, Responsables e Invitados ({equipoInicial.length})
+            </span>
           </h2>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-400 mt-1">
             Cada integrante queda identificado por su foto y rol en los proyectos, tareas y
             comentarios con @Nombre
           </p>
@@ -329,8 +329,8 @@ export default function EquipoClient({
         <div className="divide-y divide-white/10">
           {equipoPaginado.length === 0 ? (
             <div className="py-10 text-center text-xs text-gray-400">
-              Aún no hay integrantes cargados. Tocá &quot;+ Sumar integrante / Invitar&quot; para
-              agregar el primero.
+              Aún no hay integrantes cargados. Tocá &quot;+ Sumar integrante&quot; para agregar el
+              primero.
             </div>
           ) : (
             equipoPaginado.map((m) => {
@@ -343,28 +343,28 @@ export default function EquipoClient({
                 <div
                   key={m.id}
                   onClick={() => abrirModalEditar(m)}
-                  className="py-4 px-3 -mx-3 rounded-xl hover:bg-[#EAB308]/10 hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#EAB308]/60 transition-all cursor-pointer flex flex-wrap justify-between items-center gap-4"
+                  className="py-4 px-2 sm:px-3 -mx-2 sm:-mx-3 rounded-xl hover:bg-[#EAB308]/10 transition-all cursor-pointer flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4"
                 >
                   {/* IZQUIERDA: AVATAR + INFO */}
-                  <div className="flex items-start gap-4">
+                  <div className="flex items-start gap-3.5 sm:gap-4">
                     {m.foto_url ? (
                       <img
                         src={m.foto_url}
                         alt={m.nombre}
-                        className="w-11 h-11 rounded-full object-cover border border-gray-700 flex-shrink-0"
+                        className="w-11 h-11 rounded-2xl object-cover border border-gray-700 flex-shrink-0"
                       />
                     ) : (
-                      <div className="w-11 h-11 rounded-full bg-[#181818] border border-white/15 text-[#EAB308] font-extrabold text-sm flex items-center justify-center flex-shrink-0">
+                      <div className="w-11 h-11 rounded-2xl bg-[#252414] border border-[#EAB308]/30 text-[#EAB308] font-extrabold text-sm flex items-center justify-center flex-shrink-0">
                         {obtenerIniciales(m.nombre)}
                       </div>
                     )}
 
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-white">{m.nombre}</span>
+                    <div className="space-y-1.5 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="text-sm font-extrabold text-white">{m.nombre}</span>
 
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                             esTitular
                               ? 'bg-[#EAB308]/15 border-[#EAB308]/40 text-[#EAB308]'
                               : 'bg-indigo-950/70 border-indigo-700/50 text-indigo-300'
@@ -373,12 +373,12 @@ export default function EquipoClient({
                           {esTitular ? 'Titular del Estudio' : 'Invitado'}
                         </span>
 
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#EAB308]/10 border border-[#EAB308]/30 text-[#EAB308]">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EAB308]/10 border border-[#EAB308]/30 text-[#EAB308]">
                           {m.rol || 'Arquitecto Proyectista'}
                         </span>
 
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                             esActivo
                               ? 'bg-emerald-950/70 border-emerald-700/50 text-emerald-400'
                               : 'bg-amber-950/70 border-amber-700/50 text-[#EAB308]'
@@ -388,10 +388,10 @@ export default function EquipoClient({
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-4 text-xs text-gray-300">
+                      <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs text-gray-300">
                         {m.email && (
-                          <span className="inline-flex items-center gap-1.5">
-                            <Mail className="w-3.5 h-3.5 text-gray-400" />
+                          <span className="inline-flex items-center gap-1.5 break-all">
+                            <Mail className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
                             {vistaRestringida ? '••••••@••••.com' : m.email}
                           </span>
                         )}
@@ -435,9 +435,9 @@ export default function EquipoClient({
                         e.stopPropagation();
                         copiarInvitacion(m);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5 text-[#EAB308]" /> Copiar link
+                      <Copy className="w-3.5 h-3.5 text-[#D4EE36]" /> Copiar link
                     </button>
 
                     <button
@@ -446,7 +446,7 @@ export default function EquipoClient({
                         e.stopPropagation();
                         enviarWhatsapp(m);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <MessageCircle className="w-3.5 h-3.5 text-emerald-400" /> WhatsApp
                     </button>
@@ -457,9 +457,9 @@ export default function EquipoClient({
                         e.stopPropagation();
                         enviarGmail(m);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Mail className="w-3.5 h-3.5 text-[#EAB308]" /> Gmail
+                      <Mail className="w-3.5 h-3.5 text-[#D4EE36]" /> Gmail
                     </button>
 
                     <button
@@ -468,9 +468,9 @@ export default function EquipoClient({
                         e.stopPropagation();
                         abrirModalEditar(m);
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-full bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-[#EAB308]" /> Foto y Rol
+                      <Edit3 className="w-3.5 h-3.5 text-[#D4EE36]" /> Foto y Rol
                     </button>
 
                     {!esTitular && (
@@ -480,7 +480,7 @@ export default function EquipoClient({
                           e.stopPropagation();
                           eliminarIntegrante(m);
                         }}
-                        className="p-2 rounded-xl hover:bg-rose-950/60 text-rose-500 hover:text-rose-400 cursor-pointer transition-colors"
+                        className="p-2 rounded-full hover:bg-rose-950/60 text-rose-500 hover:text-rose-400 cursor-pointer transition-colors"
                         title="Enviar integrante a papelera"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -530,7 +530,7 @@ export default function EquipoClient({
             >
               ‹ Anterior
             </button>
-            <span className="px-3.5 py-1.5 rounded-lg bg-[#EAB308] text-black font-bold">
+            <span className="px-3.5 py-1.5 rounded-lg bg-[#D4EE36] text-black font-bold">
               Página {pagina}
             </span>
             <button
@@ -543,6 +543,15 @@ export default function EquipoClient({
           </div>
         </div>
       </div>
+
+      {/* BOTÓN FLOTANTE + SUMAR INTEGRANTE EN MÓVIL */}
+      <button
+        type="button"
+        onClick={abrirModalNuevo}
+        className="md:hidden fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+      >
+        <Plus className="w-4 h-4 stroke-[2.5]" /> Sumar integrante
+      </button>
 
       {/* MODAL: SUMAR NUEVO INTEGRANTE O INVITADO */}
       {modalAbierto &&
@@ -800,7 +809,7 @@ export default function EquipoClient({
       {toast &&
         montado &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
+          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
             <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
             <span className="text-sm font-semibold text-white">{toast}</span>
             <button
