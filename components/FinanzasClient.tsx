@@ -8,6 +8,7 @@ import { moverAPapelera } from '@/lib/papelera';
 import { extraerDatosFacturaPdf } from '@/lib/leerFacturaPdf';
 import CurvaInversion from '@/components/CurvaInversion';
 import ModalCompraPedido from '@/components/ModalCompraPedido';
+import ModalEmitirFactura from '@/components/ModalEmitirFactura';
 import {
   Plus,
   Search,
@@ -25,6 +26,9 @@ import {
   List,
   Truck,
   SlidersHorizontal,
+  Receipt,
+  KeyRound,
+  Building,
 } from 'lucide-react';
 
 const CATEGORIAS_INGRESO = [
@@ -83,6 +87,62 @@ export default function FinanzasClient({
   const [tabMovilFinanzas, setTabMovilFinanzas] = useState<'movimientos' | 'saldos'>('movimientos');
   const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
 
+  // Seguridad con PIN exclusivo para Finanzas
+  const [pinConfigurado, setPinConfigurado] = useState('');
+  const [finanzasDesbloqueado, setFinanzasDesbloqueado] = useState(false);
+  const [pinIngresado, setPinIngresado] = useState('');
+  const [errorPin, setErrorPin] = useState(false);
+
+  // Modal Emitir Factura Electrónica
+  const [modalFactura, setModalFactura] = useState(false);
+
+  // Modal Gastos Fijos Mensuales y Oficina
+  const [modalGastosFijos, setModalGastosFijos] = useState(false);
+  const [gastosFijosPlantilla, setGastosFijosPlantilla] = useState<
+    {
+      id: string;
+      concepto: string;
+      categoria: string;
+      moneda: 'ARS' | 'USD';
+      importe: string;
+      estado: 'Abonado' | 'Resta abonar';
+    }[]
+  >([
+    {
+      id: 'gf-1',
+      concepto: 'Alquiler Estudio y Expensas',
+      categoria: 'Gastos Administrativos',
+      moneda: 'ARS',
+      importe: '850.000',
+      estado: 'Resta abonar',
+    },
+    {
+      id: 'gf-2',
+      concepto: 'Honorarios Estudio Contable',
+      categoria: 'Impuestos y Tasas',
+      moneda: 'ARS',
+      importe: '220.000',
+      estado: 'Resta abonar',
+    },
+    {
+      id: 'gf-3',
+      concepto: 'Internet, Luz y Telefonía Estudio',
+      categoria: 'Gastos Administrativos',
+      moneda: 'ARS',
+      importe: '145.000',
+      estado: 'Resta abonar',
+    },
+    {
+      id: 'gf-4',
+      concepto: 'Licencias Software Arquitectura / Cloud',
+      categoria: 'Gastos Administrativos',
+      moneda: 'USD',
+      importe: '95',
+      estado: 'Abonado',
+    },
+  ]);
+  const [guardandoGastosFijos, setGuardandoGastosFijos] = useState(false);
+
   const [modalAbierto, setModalAbierto] = useState(false);
   const [movEditando, setMovEditando] = useState<any | null>(null);
   const [compraEditandoModal, setCompraEditandoModal] = useState<any | null>(null);
@@ -111,21 +171,103 @@ export default function FinanzasClient({
   const [notas, setNotas] = useState('');
 
   const [mostrarMasDatos, setMostrarMasDatos] = useState(false);
-  const [fechaConversion, setFechaConversion] = useState(() => new Date().toISOString().split('T')[0]);
+  const [fechaConversion, setFechaConversion] = useState(
+    () => new Date().toISOString().split('T')[0]
+  );
   const [valorUsd, setValorUsd] = useState('');
   const [importeUsd, setImporteUsd] = useState('');
 
   useEffect(() => {
     setMontado(true);
+    try {
+      const ajustesRaw = localStorage.getItem('mb_ajustes_estudio');
+      const ajustes = ajustesRaw ? JSON.parse(ajustesRaw) : null;
+      const pin = String(ajustes?.pinFinanzas || '').trim();
+      setPinConfigurado(pin);
+      if (!pin) {
+        setFinanzasDesbloqueado(true);
+      }
+
+      const plantillaRaw = localStorage.getItem('mb_gastos_fijos_estudio');
+      if (plantillaRaw) {
+        const parsed = JSON.parse(plantillaRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setGastosFijosPlantilla(parsed);
+        }
+      }
+    } catch {
+      setFinanzasDesbloqueado(true);
+    }
   }, []);
 
   useEffect(() => {
     setMovimientos(movimientosIniciales);
   }, [movimientosIniciales]);
 
+  const verificarPinFinanzas = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinIngresado === pinConfigurado) {
+      setFinanzasDesbloqueado(true);
+      setErrorPin(false);
+    } else {
+      setErrorPin(true);
+      setPinIngresado('');
+    }
+  };
+
   const mostrarToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const parsearNumero = (val: string) => {
+    if (!val) return 0;
+    const limpio = String(val).replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
+    const num = parseFloat(limpio);
+    return isNaN(num) ? 0 : num;
+  };
+
+  const registrarGastosFijosDelMes = async () => {
+    setGuardandoGastosFijos(true);
+    try {
+      localStorage.setItem('mb_gastos_fijos_estudio', JSON.stringify(gastosFijosPlantilla));
+      const hoy = new Date().toISOString().split('T')[0];
+      const mesEtiqueta = new Date().toLocaleDateString('es-AR', {
+        month: 'long',
+        year: 'numeric',
+      });
+
+      const filas = gastosFijosPlantilla
+        .filter((g) => g.concepto.trim() && parsearNumero(g.importe) > 0)
+        .map((g) => {
+          const imp = parsearNumero(g.importe);
+          return {
+            fecha: hoy,
+            tipo: 'Egreso',
+            categoria: g.categoria || 'Gastos Administrativos',
+            concepto: `${g.concepto.trim()} (${mesEtiqueta})`,
+            moneda: g.moneda,
+            importe: imp,
+            monto: imp,
+            estado: g.estado,
+            proyecto: 'General · Gastos Fijos Estudio',
+            proyecto_codigo: null,
+          };
+        });
+
+      if (filas.length > 0) {
+        const { error } = await supabase.from('movimientos').insert(filas);
+        if (error) {
+          alert('Error al cargar gastos fijos: ' + error.message);
+          return;
+        }
+        mostrarToast(`${filas.length} gastos fijos registrados en Finanzas`);
+        setModalGastosFijos(false);
+        router.refresh();
+      }
+    } finally {
+      setGuardandoGastosFijos(false);
+    }
   };
 
   const cambiarEstadoMovimientoDirecto = async (
@@ -196,13 +338,6 @@ export default function FinanzasClient({
       e === 'finalizado' ||
       e === 'cobrado / pagado'
     );
-  };
-
-  const parsearNumero = (val: string) => {
-    if (!val) return 0;
-    const limpio = String(val).replace(/\./g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
-    const num = parseFloat(limpio);
-    return isNaN(num) ? 0 : num;
   };
 
   const formatearMiles = (val: string) => {
@@ -435,6 +570,15 @@ export default function FinanzasClient({
         : ''
     );
     setModalAbierto(true);
+
+    if (!m.archivo_url && m.id) {
+      const { data: docRow } = await supabase
+        .from('movimientos')
+        .select('archivo_url')
+        .eq('id', m.id)
+        .maybeSingle();
+      if (docRow?.archivo_url) setArchivoUrl(docRow.archivo_url);
+    }
   };
 
   const seleccionarProyecto = (cod: string) => {
@@ -693,6 +837,55 @@ export default function FinanzasClient({
     return 'bg-gray-800 border-gray-700 text-gray-300';
   };
 
+  // PANTALLA DE BLOQUEO CON PIN EXCLUSIVA PARA FINANZAS
+  if (montado && pinConfigurado && !finanzasDesbloqueado) {
+    return (
+      <div className="min-h-[82vh] flex items-center justify-center p-4">
+        <form
+          onSubmit={verificarPinFinanzas}
+          className="bg-[#181818] border border-white/15 rounded-3xl p-7 w-full max-w-sm shadow-2xl text-center space-y-5"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-[#D4EE36]/15 border border-[#D4EE36]/40 text-[#D4EE36] flex items-center justify-center mx-auto">
+            <KeyRound className="w-6 h-6" />
+          </div>
+
+          <div>
+            <h2 className="text-lg font-extrabold text-white">Acceso Restringido · Finanzas</h2>
+            <p className="text-xs text-gray-400 mt-1">
+              Ingresá el PIN de 4 dígitos configurado por el Titular del estudio
+            </p>
+          </div>
+
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            autoFocus
+            value={pinIngresado}
+            onChange={(e) => {
+              setErrorPin(false);
+              setPinIngresado(e.target.value.replace(/\D/g, '').slice(0, 4));
+            }}
+            placeholder="••••"
+            className="w-40 mx-auto block text-center bg-[#121212] border border-white/20 focus:border-[#D4EE36] rounded-2xl py-3 text-2xl font-black tracking-[0.5em] text-white outline-none"
+          />
+
+          {errorPin && (
+            <p className="text-xs font-bold text-rose-400">PIN incorrecto. Intentá nuevamente.</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={pinIngresado.length < 4}
+            className="w-full py-3 rounded-xl bg-[#D4EE36] hover:bg-[#c3de28] disabled:opacity-40 text-black text-xs font-extrabold cursor-pointer"
+          >
+            Desbloquear Finanzas
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
       {/* CABECERA */}
@@ -706,7 +899,7 @@ export default function FinanzasClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="bg-[#242424] border border-white/10 rounded-xl p-1 flex items-center">
             <button
               type="button"
@@ -734,6 +927,22 @@ export default function FinanzasClient({
 
           <button
             type="button"
+            onClick={() => setModalGastosFijos(true)}
+            className="hidden md:flex bg-[#242424] hover:bg-white/10 border border-white/15 text-gray-200 px-4 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer"
+          >
+            <Building className="w-4 h-4 text-[#D4EE36]" /> Gastos Fijos / Oficina
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setModalFactura(true)}
+            className="hidden md:flex bg-[#242424] hover:bg-white/10 border border-[#D4EE36]/50 text-[#D4EE36] px-4 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer"
+          >
+            <Receipt className="w-4 h-4" /> Emitir Factura
+          </button>
+
+          <button
+            type="button"
             onClick={abrirModalNuevo}
             className="hidden md:flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-sm items-center gap-2 transition-colors shadow-[0_0_20px_rgba(234,179,8,0.2)] cursor-pointer"
           >
@@ -742,7 +951,7 @@ export default function FinanzasClient({
         </div>
       </div>
 
-      {/* TARJETAS KPI (2 ARRIBA + 1 ANCHO COMPLETO EN MÓVIL, 3 COLUMNAS EN DESKTOP) */}
+      {/* TARJETAS KPI */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4 mb-5">
         <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 sm:p-5 shadow-xl">
           <div className="text-xs font-medium text-gray-400">
@@ -813,8 +1022,26 @@ export default function FinanzasClient({
         </div>
       </div>
 
-      {/* VISTA MÓVIL NATIVA (< 768px — IMAGEN 5 Y 6) */}
+      {/* VISTA MÓVIL NATIVA (< 768px) */}
       <div className="md:hidden space-y-4">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setModalFactura(true)}
+            className="py-2.5 rounded-xl bg-[#242424] border border-[#D4EE36]/50 text-xs font-extrabold text-[#D4EE36] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Receipt className="w-3.5 h-3.5" /> Emitir Factura
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setModalGastosFijos(true)}
+            className="py-2.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-gray-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Building className="w-3.5 h-3.5 text-[#D4EE36]" /> Gastos Fijos
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => setVistaRestringida(!vistaRestringida)}
@@ -1037,7 +1264,6 @@ export default function FinanzasClient({
 
       {/* CONTENEDOR DESKTOP (>= 768px) */}
       <div className="hidden md:block">
-        {/* CURVA DE INVERSIÓN Y FLUJO DE CAJA */}
         <CurvaInversion
           movimientos={movimientosFiltrados}
           moneda={monedaVista}
@@ -1186,6 +1412,7 @@ export default function FinanzasClient({
                           <div className="text-[11px] text-gray-400 mt-0.5">
                             {m.categoria ||
                               (esEg ? 'Compras y Materiales de Obra' : 'Honorarios Proyecto')}
+                            {m.comprobante ? ` · ${m.comprobante}` : ''}
                           </div>
                         </td>
 
@@ -1241,6 +1468,165 @@ export default function FinanzasClient({
         </div>
       </div>
 
+      {/* MODAL GASTOS FIJOS MENSUALES Y OFICINA */}
+      {modalGastosFijos &&
+        montado &&
+        createPortal(
+          <div
+            onClick={() => setModalGastosFijos(false)}
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#1A1A1A] border border-gray-800 rounded-2xl w-full max-w-2xl shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex justify-between items-start">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">
+                    Gastos Fijos Mensuales y de Oficina
+                  </h2>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Cargá o editá los costos fijos del estudio para imputarlos en 1 clic a Finanzas
+                    (sin afectar el costo de las obras)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalGastosFijos(false)}
+                  className="text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {gastosFijosPlantilla.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-[#121212] border border-gray-800 rounded-xl p-3 items-center"
+                  >
+                    <input
+                      type="text"
+                      value={item.concepto}
+                      onChange={(e) =>
+                        setGastosFijosPlantilla((prev) =>
+                          prev.map((g, i) => (i === idx ? { ...g, concepto: e.target.value } : g))
+                        )
+                      }
+                      placeholder="Ej. Alquiler estudio"
+                      className="sm:col-span-5 bg-[#1A1A1A] border border-gray-700 rounded-lg px-2.5 py-2 text-xs text-white font-semibold"
+                    />
+                    <select
+                      value={item.moneda}
+                      onChange={(e) =>
+                        setGastosFijosPlantilla((prev) =>
+                          prev.map((g, i) =>
+                            i === idx ? { ...g, moneda: e.target.value as 'ARS' | 'USD' } : g
+                          )
+                        )
+                      }
+                      className="sm:col-span-2 bg-[#1A1A1A] border border-gray-700 rounded-lg px-2 py-2 text-xs font-extrabold text-white"
+                    >
+                      <option value="ARS">ARS</option>
+                      <option value="USD">USD</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={item.importe}
+                      onChange={(e) =>
+                        setGastosFijosPlantilla((prev) =>
+                          prev.map((g, i) => (i === idx ? { ...g, importe: e.target.value } : g))
+                        )
+                      }
+                      placeholder="Importe"
+                      className="sm:col-span-2 bg-[#1A1A1A] border border-gray-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white"
+                    />
+                    <select
+                      value={item.estado}
+                      onChange={(e) =>
+                        setGastosFijosPlantilla((prev) =>
+                          prev.map((g, i) =>
+                            i === idx
+                              ? { ...g, estado: e.target.value as 'Abonado' | 'Resta abonar' }
+                              : g
+                          )
+                        )
+                      }
+                      className="sm:col-span-2 bg-[#1A1A1A] border border-gray-700 rounded-lg px-2 py-2 text-xs text-white"
+                    >
+                      <option value="Resta abonar">Resta abonar</option>
+                      <option value="Abonado">Abonado</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGastosFijosPlantilla((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="sm:col-span-1 text-rose-400 hover:text-rose-300 flex justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setGastosFijosPlantilla((prev) => [
+                    ...prev,
+                    {
+                      id: String(Date.now()),
+                      concepto: '',
+                      categoria: 'Gastos Administrativos',
+                      moneda: 'ARS',
+                      importe: '',
+                      estado: 'Resta abonar',
+                    },
+                  ])
+                }
+                className="text-xs font-bold text-[#D4EE36] hover:underline cursor-pointer"
+              >
+                + Agregar línea de gasto fijo
+              </button>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-gray-800">
+                <button
+                  type="button"
+                  onClick={() => setModalGastosFijos(false)}
+                  className="px-4 py-2 rounded-xl text-xs text-gray-300 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={guardandoGastosFijos}
+                  onClick={registrarGastosFijosDelMes}
+                  className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer"
+                >
+                  {guardandoGastosFijos
+                    ? 'Registrando...'
+                    : 'Registrar Gastos Fijos del Mes en Finanzas'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODAL EMISOR DE FACTURA ELECTRÓNICA */}
+      <ModalEmitirFactura
+        abierto={modalFactura}
+        onClose={() => setModalFactura(false)}
+        onEmitida={(msg) => {
+          mostrarToast(msg);
+          router.refresh();
+        }}
+        proyectos={proyectos}
+        clientes={clientes}
+        movimientosExistentes={movimientos}
+      />
+
       {/* MODAL: NUEVO / EDITAR MOVIMIENTO FINANCIERO */}
       {modalAbierto &&
         montado &&
@@ -1250,7 +1636,9 @@ export default function FinanzasClient({
               <div className="px-6 pt-6 pb-4 flex justify-between items-start border-b border-gray-800">
                 <div>
                   <h2 className="text-lg font-bold text-white">
-                    {movEditando ? 'Detalle del Movimiento Financiero' : 'Nuevo Movimiento Financiero'}
+                    {movEditando
+                      ? 'Detalle del Movimiento Financiero'
+                      : 'Nuevo Movimiento Financiero'}
                   </h2>
                   <p className="text-xs text-gray-400 mt-0.5">
                     Registro multimoneda de honorarios, cobros y gastos

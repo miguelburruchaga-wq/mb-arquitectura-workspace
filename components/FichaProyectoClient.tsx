@@ -11,6 +11,7 @@ import ModalCompraPedido from '@/components/ModalCompraPedido';
 import ModalTarea from '@/components/ModalTarea';
 import ModalDocumento from '@/components/ModalDocumento';
 import ModalVisita from '@/components/ModalVisita';
+import ModalEmitirFactura from '@/components/ModalEmitirFactura';
 import CurvaInversion from '@/components/CurvaInversion';
 import TareasClient from '@/components/TareasClient';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
@@ -39,6 +40,7 @@ import {
   Camera,
   RefreshCw,
   Loader2,
+  Receipt,
 } from 'lucide-react';
 
 const ETAPAS_PROYECTO = [
@@ -195,6 +197,7 @@ export default function FichaProyectoClient({
   const [proveedorSeleccionadoObra, setProveedorSeleccionadoObra] = useState<string | null>(null);
   const [modalMovimiento, setModalMovimiento] = useState(false);
   const [movEditando, setMovEditando] = useState<any | null>(null);
+  const [modalFactura, setModalFactura] = useState(false);
   const [modalTarea, setModalTarea] = useState(false);
   const [tareaEditando, setTareaEditando] = useState<any | null>(null);
   const [modalDocumento, setModalDocumento] = useState(false);
@@ -1940,7 +1943,7 @@ export default function FichaProyectoClient({
       {/* PESTAÑA: COMENTARIOS Y MENCIONES (@NOMBRE) */}
       {pestanaActiva === 'comentarios' && renderTarjetaComentarios('max-h-[520px]')}
 
-      {/* PESTAÑA: FINANZAS (RESPETANDO MONEDA DEL PROYECTO: ARS O USD) */}
+      {/* PESTAÑA: FINANZAS (RESPETANDO MONEDA DEL PROYECTO: ARS O USD + EMITIR FACTURA) */}
       {pestanaActiva === 'finanzas' && (
         <>
           <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl mb-6">
@@ -1981,16 +1984,25 @@ export default function FichaProyectoClient({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setMovEditando(null);
-                  setModalMovimiento(true);
-                }}
-                className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" /> Nuevo movimiento
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalFactura(true)}
+                  className="bg-[#181818] hover:bg-white/10 border border-[#D4EE36]/50 text-[#D4EE36] px-4 py-2 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Receipt className="w-4 h-4" /> Emitir Factura
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMovEditando(null);
+                    setModalMovimiento(true);
+                  }}
+                  className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" /> Nuevo movimiento
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -2284,7 +2296,7 @@ export default function FichaProyectoClient({
         </>
       )}
 
-      {/* PESTAÑA: COMPRAS Y DESGLOSE POR PROVEEDOR (CON CAMBIO DIRECTO DE ESTADO Y PDF BAJO DEMANDA) */}
+      {/* PESTAÑA: COMPRAS Y DESGLOSE POR PROVEEDOR */}
       {pestanaActiva === 'compras' &&
         (() => {
           const gruposProv = Object.values(
@@ -3383,6 +3395,19 @@ export default function FichaProyectoClient({
         proveedores={proveedores}
         proyectoFijoCodigo={datosProyectoLocal.codigo}
         monedaInicial={monedaBaseProyecto}
+      />
+
+      <ModalEmitirFactura
+        abierto={modalFactura}
+        onClose={() => setModalFactura(false)}
+        onEmitida={(msg) => {
+          mostrarToast(msg);
+          router.refresh();
+        }}
+        proyectos={[datosProyectoLocal]}
+        clientes={clientes}
+        proyectoFijoCodigo={datosProyectoLocal.codigo}
+        movimientosExistentes={movimientosLocales}
       />
 
       {toast &&

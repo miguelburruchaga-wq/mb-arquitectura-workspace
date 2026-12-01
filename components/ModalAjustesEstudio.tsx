@@ -22,6 +22,7 @@ import {
   Save,
   CheckCircle2,
   Palette,
+  KeyRound,
 } from 'lucide-react';
 
 const MONEDAS_DISPONIBLES = [
@@ -227,6 +228,14 @@ export default function ModalAjustesEstudio({
   const [descargando, setDescargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  // Seguridad PIN Finanzas + Datos Fiscales ARCA (Solo Titular)
+  const [esTitularSesion, setEsTitularSesion] = useState(true);
+  const [cuitEstudio, setCuitEstudio] = useState('30-71654321-9');
+  const [cbuEstudio, setCbuEstudio] = useState('');
+  const [aliasEstudio, setAliasEstudio] = useState('');
+  const [inicioActividades, setInicioActividades] = useState('01/03/2020');
+  const [pinFinanzas, setPinFinanzas] = useState('');
+
   useEffect(() => {
     setMontado(true);
   }, []);
@@ -234,6 +243,15 @@ export default function ModalAjustesEstudio({
   useEffect(() => {
     if (!abierto) return;
     try {
+      const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+      if (sesionRaw) {
+        const sesion = JSON.parse(sesionRaw);
+        const rolSis = String(sesion?.rol_sistema || 'Titular').toLowerCase();
+        setEsTitularSesion(rolSis.includes('titular'));
+      } else {
+        setEsTitularSesion(true);
+      }
+
       const guardado = localStorage.getItem('mb_ajustes_estudio');
       if (guardado) {
         const parsed = JSON.parse(guardado);
@@ -245,6 +263,11 @@ export default function ModalAjustesEstudio({
         if (parsed.monedaPrincipal) setMonedaPrincipal(parsed.monedaPrincipal);
         if (Array.isArray(parsed.etapas)) setEtapas(parsed.etapas);
         if (Array.isArray(parsed.tipologias)) setTipologias(parsed.tipologias);
+        if (parsed.cuitEstudio) setCuitEstudio(parsed.cuitEstudio);
+        if (parsed.cbuEstudio !== undefined) setCbuEstudio(parsed.cbuEstudio);
+        if (parsed.aliasEstudio !== undefined) setAliasEstudio(parsed.aliasEstudio);
+        if (parsed.inicioActividades) setInicioActividades(parsed.inicioActividades);
+        if (parsed.pinFinanzas !== undefined) setPinFinanzas(parsed.pinFinanzas);
       }
     } catch {
       // Silencioso
@@ -379,13 +402,17 @@ export default function ModalAjustesEstudio({
       paleta,
       etapas,
       tipologias,
+      cuitEstudio,
+      cbuEstudio,
+      aliasEstudio,
+      inicioActividades,
+      pinFinanzas: pinFinanzas.replace(/\D/g, '').slice(0, 4),
     };
 
     try {
       localStorage.setItem('mb_ajustes_estudio', JSON.stringify(payload));
       localStorage.setItem('mb_estudio_nombre', estudioLimpio);
 
-      // Actualizar sesión activa del usuario si es el titular
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
       if (sesionRaw) {
         const sesion = JSON.parse(sesionRaw);
@@ -846,6 +873,94 @@ export default function ModalAjustesEstudio({
               </div>
             </div>
           </section>
+
+          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA (SOLO TITULAR) */}
+          {esTitularSesion && (
+            <section className="space-y-4">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
+                <KeyRound className="w-4 h-4 text-[#EAB308]" /> 6. Seguridad de Finanzas (PIN) y
+                Facturación Electrónica
+              </h3>
+
+              <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-[#EAB308] mb-1.5">
+                      PIN acceso a Finanzas (4 dígitos)
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={pinFinanzas}
+                      onChange={(e) =>
+                        setPinFinanzas(e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder="Ej. 1234 (vacío = libre)"
+                      className="w-full bg-[#141414] border border-[#EAB308]/40 rounded-xl px-3.5 py-2.5 text-sm font-extrabold tracking-widest text-white placeholder-gray-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      CUIT del Estudio (Emisor)
+                    </label>
+                    <input
+                      type="text"
+                      value={cuitEstudio}
+                      onChange={(e) => setCuitEstudio(e.target.value)}
+                      placeholder="30-XXXXXXXX-X"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Inicio de Actividades
+                    </label>
+                    <input
+                      type="text"
+                      value={inicioActividades}
+                      onChange={(e) => setInicioActividades(e.target.value)}
+                      placeholder="01/03/2020"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      CBU del Estudio (Obligatorio para FCE MiPyME)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={22}
+                      value={cbuEstudio}
+                      onChange={(e) =>
+                        setCbuEstudio(e.target.value.replace(/\D/g, '').slice(0, 22))
+                      }
+                      placeholder="22 dígitos del CBU bancario"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Alias CBU (Opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={aliasEstudio}
+                      onChange={(e) => setAliasEstudio(e.target.value)}
+                      placeholder="Ej. MB.ARQUITECTURA.SA"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
 
         {/* PIE FIJO */}
