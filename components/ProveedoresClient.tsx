@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
+import * as XLSX from 'xlsx';
 import { supabase } from '@/lib/supabase';
 import { moverAPapelera } from '@/lib/papelera';
 import {
@@ -22,6 +23,7 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
+  Loader2,
 } from 'lucide-react';
 
 const RUBROS_OBRA_CIVIL = [
@@ -51,6 +53,39 @@ const RUBROS_OBRA_CIVIL = [
   'Otros / Servicios Generales',
 ];
 
+function inferirRubroDesdeNombre(nombre: string, descripcion = ''): string {
+  const txt = `${nombre} ${descripcion}`.toUpperCase();
+  if (/ELECTRIC|ILUMINAC|LAMPARA|CABLE|ELECTRO/.test(txt)) return 'Electricidad';
+  if (/HORMIGON|ACERO|HIERRO|ESTRUCTUR|CEMENTO/.test(txt)) return 'Estructuras y Hormigón';
+  if (/ABERTURA|ALUMINIO|PVC|CARPINTERIA/.test(txt)) return 'Aberturas y Carpintería de Aluminio / PVC';
+  if (/MADERA|MUEBLE|AMOBLAM/.test(txt)) return 'Carpintería de Madera y Mobiliario';
+  if (/HERRERIA|METALURG/.test(txt)) return 'Herrería y Estructuras Metálicas';
+  if (/PINTUR|COLOR|REVESTIM/.test(txt)) return 'Pintura y Revestimientos Plásticos';
+  if (/SANITARI|GRIFERI|PLOMER|GAS|CAÑO/.test(txt)) return 'Instalación Sanitaria y Gas';
+  if (/CLIMATIZ|AIRE|TERMO|HVAC/.test(txt)) return 'Termomecánica y Climatización (HVAC)';
+  if (/PISO|PORCELANAT|CERAMIC/.test(txt)) return 'Pisos, Porcelanatos y Revestimientos';
+  if (/VIDRIO|CRISTAL|BLINDEX/.test(txt)) return 'Vidriería y Cristales';
+  if (/MARMOL|GRANITO|MESADA/.test(txt)) return 'Marmolería y Mesadas';
+  if (/VOLQUET|MAQUINAR|GRUA/.test(txt)) return 'Alquiler de Maquinaria y Volquetes';
+  if (/FLETE|TRANSPORT|LOGIST/.test(txt)) return 'Fletes y Logística de Obra';
+  if (/CORRALON|MATERIAL/.test(txt)) return 'Corralón y Materiales Gruesos';
+  if (/SEGURIDAD|ALARMA|DOMOTIC/.test(txt)) return 'Seguridad, Alarmas y Domótica';
+  return 'Otros / Servicios Generales';
+}
+
+function repararCodificacionTexto(texto: string): string {
+  const s = String(texto || '').trim();
+  if (!s) return '';
+  try {
+    if (/Ã.|Â./.test(s)) {
+      return decodeURIComponent(escape(s));
+    }
+  } catch {
+    // Mantiene original si no aplica
+  }
+  return s;
+}
+
 export default function ProveedoresClient({
   proveedoresIniciales = [],
 }: {
@@ -59,6 +94,7 @@ export default function ProveedoresClient({
   const router = useRouter();
   const [montado, setMontado] = useState(false);
   const [proveedores, setProveedores] = useState<any[]>(proveedoresIniciales);
+  const refInputExcel = useRef<HTMLInputElement>(null);
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroRubro, setFiltroRubro] = useState('Todos');
@@ -70,6 +106,7 @@ export default function ProveedoresClient({
   const [modalAbierto, setModalAbierto] = useState(false);
   const [proveedorEditando, setProveedorEditando] = useState<any | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [importandoExcel, setImportandoExcel] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   // Campos del formulario
@@ -95,18 +132,156 @@ export default function ProveedoresClient({
 
   const mostrarToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 5000);
   };
 
-  const generarSiguienteCodigo = () => {
-    const numeros = proveedores
+  const obtenerMaximoNumeroCodigo = (lista: any[]) => {
+    const numeros = lista
       .map((p) => {
         const match = String(p.codigo || '').match(/PRV-(\d+)/i);
         return match ? parseInt(match[1], 10) : 0;
       })
       .filter((n) => !isNaN(n));
-    const maxNum = numeros.length > 0 ? Math.max(...numeros) : 0;
+    return numeros.length > 0 ? Math.max(...numeros) : 0;
+  };
+
+  const generarSiguienteCodigo = () => {
+    const maxNum = obtenerMaximoNumeroCodigo(proveedores);
     return `PRV-${String(maxNum + 1).padStart(3, '0')}`;
+  };
+
+  // Importación masiva desde Excel (.xlsx / .xls / .csv) con deduplicación por CUIT y Nombre
+  const manejarImportacionExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportandoExcel(true);
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const sheetName = workbook.SheetNames[0];
+      const rows: Record<string, any>[] = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], {
+        defval: '',
+      });
+
+      if (!rows || rows.length === 0) {
+        mostrarToast('El archivo Excel no contiene filas para importar');
+        return;
+      }
+
+      // Consultar proveedores actuales en Supabase para desestimar repetidos
+      const { data: actualesDb } = await supabase
+        .from('proveedores')
+        .select('id, codigo, nombre, cuit');
+      const existentes = Array.isArray(actualesDb) ? actualesDb : proveedores;
+
+      const cuitsExistentes = new Set(
+        existentes
+          .map((p) => String(p.cuit || '').replace(/\D/g, ''))
+          .filter((c) => c.length >= 8)
+      );
+      const nombresExistentes = new Set(
+        existentes
+          .map((p) => repararCodificacionTexto(p.nombre || '').toUpperCase())
+          .filter(Boolean)
+      );
+
+      let correlativo = obtenerMaximoNumeroCodigo(existentes);
+      let repetidosOmitidos = 0;
+      const nuevosParaInsertar: Record<string, any>[] = [];
+
+      for (const r of rows) {
+        const rawNombre =
+          r['Nombre'] ?? r['Razón Social'] ?? r['Razon Social'] ?? r['Proveedor'] ?? '';
+        const nombreLimpio = repararCodificacionTexto(String(rawNombre));
+        if (!nombreLimpio) continue;
+
+        const rawCuit =
+          r['Número de Identificación'] ??
+          r['Numero de Identificacion'] ??
+          r['CUIT'] ??
+          r['Cuit'] ??
+          '';
+        const cuitTexto = String(rawCuit || '').trim();
+        const cuitDigitos = cuitTexto.replace(/\D/g, '');
+        const nombreClave = nombreLimpio.toUpperCase();
+
+        if (
+          (cuitDigitos.length >= 8 && cuitsExistentes.has(cuitDigitos)) ||
+          nombresExistentes.has(nombreClave)
+        ) {
+          repetidosOmitidos++;
+          continue;
+        }
+
+        if (cuitDigitos.length >= 8) cuitsExistentes.add(cuitDigitos);
+        nombresExistentes.add(nombreClave);
+
+        correlativo++;
+        const codigoAsignado = `PRV-${String(correlativo).padStart(3, '0')}`;
+
+        const dom = repararCodificacionTexto(String(r['Domicilio'] ?? r['Dirección'] ?? ''));
+        const loc = repararCodificacionTexto(String(r['Localidad'] ?? ''));
+        const prov = repararCodificacionTexto(String(r['Provincia'] ?? ''));
+        const direccionCompleta = [dom, loc, prov].filter(Boolean).join(', ');
+
+        const condIva = String(r['Condición IVA'] ?? r['Condicion IVA'] ?? '').trim();
+        const desc = repararCodificacionTexto(String(r['Descripción'] ?? r['Notas'] ?? ''));
+        const notasArmadas = [condIva ? `Condición IVA: ${condIva}` : '', desc]
+          .filter(Boolean)
+          .join(' · ');
+
+        nuevosParaInsertar.push({
+          codigo: codigoAsignado,
+          nombre: nombreLimpio,
+          rubro: inferirRubroDesdeNombre(nombreLimpio, desc),
+          cuit: cuitTexto || null,
+          contacto_nombre: null,
+          direccion: direccionCompleta || null,
+          pagina_web: null,
+          email: String(r['Email'] ?? '').trim() || null,
+          telefono: String(r['Teléfono'] ?? r['Telefono'] ?? '').trim() || null,
+          telefonos_extra: [],
+          notas: notasArmadas || null,
+        });
+      }
+
+      if (nuevosParaInsertar.length === 0) {
+        mostrarToast(
+          `No se agregaron nuevos proveedores (${repetidosOmitidos} repetidos desestimados)`
+        );
+        return;
+      }
+
+      // Insertar en lotes de 200 registros para máxima velocidad y estabilidad
+      const TAMANO_LOTE = 200;
+      const insertadosTotales: any[] = [];
+      for (let i = 0; i < nuevosParaInsertar.length; i += TAMANO_LOTE) {
+        const lote = nuevosParaInsertar.slice(i, i + TAMANO_LOTE);
+        const { data: insData, error } = await supabase
+          .from('proveedores')
+          .insert(lote)
+          .select();
+        if (error) {
+          alert(`Error al importar lote ${Math.floor(i / TAMANO_LOTE) + 1}: ` + error.message);
+          break;
+        }
+        if (Array.isArray(insData)) insertadosTotales.push(...insData);
+      }
+
+      if (insertadosTotales.length > 0) {
+        setProveedores((prev) => [...prev, ...insertadosTotales]);
+        mostrarToast(
+          `✓ ${insertadosTotales.length} proveedores cargados (${repetidosOmitidos} repetidos omitidos)`
+        );
+        router.refresh();
+      }
+    } catch (err: any) {
+      alert('Error al leer el archivo Excel: ' + (err?.message || 'Formato no válido'));
+    } finally {
+      setImportandoExcel(false);
+      if (refInputExcel.current) refInputExcel.current.value = '';
+    }
   };
 
   const obtenerUrlWhatsapp = (tel: string) => {
@@ -299,6 +474,15 @@ export default function ProveedoresClient({
 
   return (
     <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
+      {/* INPUT OCULTO PARA IMPORTAR EXCEL (.XLSX / .XLS / .CSV) */}
+      <input
+        ref={refInputExcel}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        onChange={manejarImportacionExcel}
+        className="hidden"
+      />
+
       {/* CABECERA */}
       <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
         <div>
@@ -316,7 +500,7 @@ export default function ProveedoresClient({
         </button>
       </div>
 
-      {/* VISTA MÓVIL NATIVA (< 768px — IMAGEN 1) */}
+      {/* VISTA MÓVIL NATIVA (< 768px) */}
       <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -328,7 +512,7 @@ export default function ProveedoresClient({
                 setBusqueda(e.target.value);
                 setPagina(1);
               }}
-              placeholder="Buscar proveedor por código (PRV-..."
+              placeholder="Buscar proveedor por código, nombre o CUIT..."
               className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
             />
           </div>
@@ -346,23 +530,40 @@ export default function ProveedoresClient({
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-300">
             {proveedoresFiltrados.length}{' '}
             {proveedoresFiltrados.length === 1 ? 'proveedor' : 'proveedores'}
           </span>
-          <button
-            type="button"
-            onClick={() => setVistaRestringida(!vistaRestringida)}
-            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-              vistaRestringida
-                ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
-                : 'bg-[#121212] border-white/10 text-gray-200'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            {vistaRestringida ? 'Mostrar datos' : 'Restringir vista'}
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={importandoExcel}
+              onClick={() => refInputExcel.current?.click()}
+              className="px-3 py-2 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {importandoExcel ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4EE36]" />
+              ) : (
+                <Upload className="w-3.5 h-3.5 text-[#D4EE36]" />
+              )}
+              {importandoExcel ? 'Importando...' : 'Importar'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVistaRestringida(!vistaRestringida)}
+              className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                vistaRestringida
+                  ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
+                  : 'bg-[#121212] border-white/10 text-gray-200'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {vistaRestringida ? 'Mostrar' : 'Restringir'}
+            </button>
+          </div>
         </div>
 
         {filtrosMovilAbiertos && (
@@ -401,7 +602,7 @@ export default function ProveedoresClient({
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-extrabold text-white truncate">{p.nombre}</div>
                   <div className="text-xs text-gray-400 mt-1 truncate">
-                    {p.rubro} · {vistaRestringida ? '••••••••••' : p.telefono || p.codigo || '—'}
+                    {p.rubro} · {vistaRestringida ? '••••••••••' : p.cuit || p.telefono || p.codigo}
                   </div>
                 </div>
 
@@ -441,7 +642,7 @@ export default function ProveedoresClient({
               de <strong className="text-white">{proveedoresFiltrados.length}</strong>
             </span>
             <span>·</span>
-            <span>Filas por página:</span>
+            <span>Filas:</span>
             <select
               value={filasPorPagina}
               onChange={(e) => {
@@ -451,7 +652,7 @@ export default function ProveedoresClient({
               className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
             >
               <option value={10}>10</option>
-              <option value={20}>20</option>
+              <option value={25}>25</option>
               <option value={50}>50</option>
             </select>
           </div>
@@ -528,11 +729,18 @@ export default function ProveedoresClient({
 
             <button
               type="button"
-              onClick={abrirModalNuevo}
-              className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+              disabled={importandoExcel}
+              onClick={() => refInputExcel.current?.click()}
+              className="bg-[#181818]/90 hover:bg-white/10 border border-[#D4EE36]/40 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
             >
-              <Upload className="w-3.5 h-3.5" /> Importar
+              {importandoExcel ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4EE36]" />
+              ) : (
+                <Upload className="w-3.5 h-3.5 text-[#D4EE36]" />
+              )}
+              {importandoExcel ? 'Importando Excel...' : 'Importar Excel'}
             </button>
+
             <button
               type="button"
               onClick={exportarCsv}
@@ -568,7 +776,7 @@ export default function ProveedoresClient({
                 <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
                   <th className="py-3 px-3">PROVEEDOR</th>
                   <th className="py-3 px-3">RUBRO</th>
-                  <th className="py-3 px-3">CONTACTO</th>
+                  <th className="py-3 px-3">CONTACTO / CUIT</th>
                   <th className="py-3 px-3 text-right"></th>
                 </tr>
               </thead>
@@ -576,8 +784,8 @@ export default function ProveedoresClient({
                 {proveedoresPaginados.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="py-10 text-center text-gray-400 text-xs">
-                      Aún no hay proveedores cargados. Tocá &quot;+ Nuevo proveedor&quot; para
-                      registrar el primero.
+                      Aún no hay proveedores cargados. Tocá &quot;Importar Excel&quot; o &quot;+
+                      Nuevo proveedor&quot;.
                     </td>
                   </tr>
                 ) : (
@@ -604,6 +812,7 @@ export default function ProveedoresClient({
                           </div>
                           <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-gray-400 mt-0.5">
                             <span>{p.codigo}</span>
+                            {p.cuit && <span>· CUIT {p.cuit}</span>}
                             {mapsUrl && (
                               <a
                                 href={mapsUrl}
@@ -633,7 +842,7 @@ export default function ProveedoresClient({
 
                         <td className="py-4 px-3 text-xs">
                           <div className="font-semibold text-white">
-                            {p.contacto_nombre || 'Sin contacto'}
+                            {p.contacto_nombre || p.direccion || 'Sin contacto'}
                           </div>
                           <div className="flex flex-wrap items-center gap-3 mt-0.5">
                             {p.telefono &&
@@ -737,8 +946,9 @@ export default function ProveedoresClient({
                   className="bg-[#181818] border border-white/15 rounded-lg px-2 py-1 text-white"
                 >
                   <option value={10}>10</option>
-                  <option value={20}>20</option>
+                  <option value={25}>25</option>
                   <option value={50}>50</option>
+                  <option value={100}>100</option>
                 </select>
               </div>
             </div>
