@@ -14,7 +14,9 @@ async function ContenidoFinanzas() {
   ] = await Promise.all([
     supabase
       .from('movimientos')
-      .select('*')
+      .select(
+        'id, fecha, tipo, categoria, comprobante, tipo_comprobante, concepto, moneda, importe, monto, estado, proyecto, proyecto_codigo, proyecto_nombre, cliente_id, proveedor, forma_pago, notas, fecha_conversion, valor_usd, importe_usd, created_at'
+      )
       .order('fecha', { ascending: false })
       .order('created_at', { ascending: false }),
     supabase
@@ -29,7 +31,7 @@ async function ContenidoFinanzas() {
       .order('created_at', { ascending: false }),
     supabase
       .from('clientes')
-      .select('id, codigo, nombre')
+      .select('id, codigo, nombre, cuit, direccion')
       .order('nombre', { ascending: true }),
     supabase
       .from('proveedores')
@@ -95,7 +97,7 @@ async function ContenidoFinanzas() {
         estado: c.estado === 'Pendiente de pago' ? 'Resta abonar' : 'Abonado',
         tipo_comprobante: c.tipo_comprobante || 'Factura',
         comprobante: c.nro_orden || null,
-        archivo_url: c.archivo_url || null,
+        archivo_url: null,
       };
     });
 

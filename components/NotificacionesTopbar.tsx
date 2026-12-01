@@ -140,7 +140,12 @@ export default function NotificacionesTopbar() {
     idsNotificadosRef.current.clear();
     cargarAvisos();
 
-    const timer = setInterval(cargarAvisos, 5000);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        cargarAvisos();
+      }
+    }, 60000);
+
     const alPublicar = () => {
       cargarAvisos();
     };
