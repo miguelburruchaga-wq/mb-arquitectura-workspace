@@ -81,7 +81,7 @@ function repararCodificacionTexto(texto: string): string {
       return decodeURIComponent(escape(s));
     }
   } catch {
-    // Mantiene original si no aplica
+    // Mantiene original
   }
   return s;
 }
@@ -150,7 +150,80 @@ export default function ProveedoresClient({
     return `PRV-${String(maxNum + 1).padStart(3, '0')}`;
   };
 
-  // Importación masiva desde Excel (.xlsx / .xls / .csv) con deduplicación por CUIT y Nombre
+  // Exportar a Excel (.xlsx) con las 20 columnas estructuradas del formato Xubio
+  const exportarExcelXlsx = () => {
+    const filasExcel = proveedoresFiltrados.map((p) => {
+      const partesDir = String(p.direccion || '')
+        .split(',')
+        .map((s) => s.trim());
+      const domicilio = partesDir[0] || '';
+      const localidad = partesDir.length >= 3 ? partesDir[1] : '';
+      const provincia =
+        partesDir.length >= 3 ? partesDir[2] : partesDir.length === 2 ? partesDir[1] : '';
+
+      const notasStr = String(p.notas || '');
+      const matchIva = notasStr.match(/Condición IVA:\s*([^·]+)/i);
+      const condIva = matchIva ? matchIva[1].trim() : 'RI';
+      const descripcionLimpia = notasStr.replace(/Condición IVA:\s*[^·]+(·\s*)?/i, '').trim();
+
+      return {
+        Nombre: p.nombre || '',
+        Codigo: p.codigo || '',
+        'Condición IVA': condIva,
+        'Tipo de Identificación': p.cuit ? 'CUIT' : '',
+        'Número de Identificación': p.cuit || '',
+        'Es Cliente': 'No',
+        'Es Banco': 'No',
+        Pais: 'Argentina',
+        Provincia: provincia,
+        Localidad: localidad,
+        Domicilio: domicilio,
+        Email: p.email || '',
+        'Email Cc': '',
+        'Email Cco': '',
+        Teléfono: p.telefono || '',
+        'Cuenta contable (compras)': 'Proveedores',
+        'Es agente de retención': 'No',
+        'Lista de precios (compras)': p.rubro || '',
+        Descripción: descripcionLimpia,
+        Activo: 1,
+      };
+    });
+
+    const worksheet = XLSX.utils.json_to_sheet(filasExcel);
+    worksheet['!cols'] = [
+      { wch: 42 },
+      { wch: 12 },
+      { wch: 14 },
+      { wch: 20 },
+      { wch: 22 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 14 },
+      { wch: 28 },
+      { wch: 20 },
+      { wch: 36 },
+      { wch: 26 },
+      { wch: 14 },
+      { wch: 14 },
+      { wch: 18 },
+      { wch: 24 },
+      { wch: 20 },
+      { wch: 28 },
+      { wch: 30 },
+      { wch: 8 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Sheet0');
+    XLSX.writeFile(
+      workbook,
+      `MB_Arquitectura_Proveedores_${new Date().toISOString().split('T')[0]}.xlsx`
+    );
+    mostrarToast(`✓ Excel descargado con ${filasExcel.length} proveedores`);
+  };
+
+  // Importación masiva desde Excel (.xlsx / .xls / .csv) con deduplicación automática
   const manejarImportacionExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -169,7 +242,6 @@ export default function ProveedoresClient({
         return;
       }
 
-      // Consultar proveedores actuales en Supabase para desestimar repetidos
       const { data: actualesDb } = await supabase
         .from('proveedores')
         .select('id, codigo, nombre, cuit');
@@ -227,6 +299,7 @@ export default function ProveedoresClient({
 
         const condIva = String(r['Condición IVA'] ?? r['Condicion IVA'] ?? '').trim();
         const desc = repararCodificacionTexto(String(r['Descripción'] ?? r['Notas'] ?? ''));
+        const rubroExcel = String(r['Lista de precios (compras)'] ?? '').trim();
         const notasArmadas = [condIva ? `Condición IVA: ${condIva}` : '', desc]
           .filter(Boolean)
           .join(' · ');
@@ -234,7 +307,9 @@ export default function ProveedoresClient({
         nuevosParaInsertar.push({
           codigo: codigoAsignado,
           nombre: nombreLimpio,
-          rubro: inferirRubroDesdeNombre(nombreLimpio, desc),
+          rubro: RUBROS_OBRA_CIVIL.includes(rubroExcel)
+            ? rubroExcel
+            : inferirRubroDesdeNombre(nombreLimpio, desc),
           cuit: cuitTexto || null,
           contacto_nombre: null,
           direccion: direccionCompleta || null,
@@ -253,7 +328,6 @@ export default function ProveedoresClient({
         return;
       }
 
-      // Insertar en lotes de 200 registros para máxima velocidad y estabilidad
       const TAMANO_LOTE = 200;
       const insertadosTotales: any[] = [];
       for (let i = 0; i < nuevosParaInsertar.length; i += TAMANO_LOTE) {
@@ -451,30 +525,8 @@ export default function ProveedoresClient({
   const inicio = (paginaSegura - 1) * filasPorPagina;
   const proveedoresPaginados = proveedoresFiltrados.slice(inicio, inicio + filasPorPagina);
 
-  const exportarCsv = () => {
-    const encabezados = ['Codigo', 'Nombre', 'Rubro', 'CUIT', 'Contacto', 'Telefono', 'Email'];
-    const filas = proveedoresFiltrados.map((p) => [
-      p.codigo || '',
-      `"${String(p.nombre || '').replace(/"/g, '""')}"`,
-      `"${String(p.rubro || '').replace(/"/g, '""')}"`,
-      p.cuit || '',
-      `"${String(p.contacto_nombre || '').replace(/"/g, '""')}"`,
-      p.telefono || '',
-      p.email || '',
-    ]);
-    const csv = [encabezados.join(','), ...filas.map((f) => f.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `proveedores_${new Date().toISOString().split('T')[0]}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   return (
     <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
-      {/* INPUT OCULTO PARA IMPORTAR EXCEL (.XLSX / .XLS / .CSV) */}
       <input
         ref={refInputExcel}
         type="file"
@@ -536,32 +588,40 @@ export default function ProveedoresClient({
             {proveedoresFiltrados.length === 1 ? 'proveedor' : 'proveedores'}
           </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={importandoExcel}
               onClick={() => refInputExcel.current?.click()}
-              className="px-3 py-2 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-2 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1 cursor-pointer"
             >
               {importandoExcel ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#D4EE36]" />
               ) : (
                 <Upload className="w-3.5 h-3.5 text-[#D4EE36]" />
               )}
-              {importandoExcel ? 'Importando...' : 'Importar'}
+              Importar
+            </button>
+
+            <button
+              type="button"
+              onClick={exportarExcelXlsx}
+              className="px-2.5 py-2 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-200 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              Excel
             </button>
 
             <button
               type="button"
               onClick={() => setVistaRestringida(!vistaRestringida)}
-              className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                 vistaRestringida
                   ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
                   : 'bg-[#121212] border-white/10 text-gray-200'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
-              {vistaRestringida ? 'Mostrar' : 'Restringir'}
             </button>
           </div>
         </div>
@@ -743,10 +803,10 @@ export default function ProveedoresClient({
 
             <button
               type="button"
-              onClick={exportarCsv}
-              className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+              onClick={exportarExcelXlsx}
+              className="bg-[#181818]/90 hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" /> Exportar
+              <Download className="w-3.5 h-3.5 text-emerald-400" /> Exportar Excel (.xlsx)
             </button>
             <div className="w-px h-6 bg-white/10 hidden xl:block" />
             <button

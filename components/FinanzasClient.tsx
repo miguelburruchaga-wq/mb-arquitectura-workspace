@@ -9,6 +9,7 @@ import { extraerDatosFacturaPdf } from '@/lib/leerFacturaPdf';
 import CurvaInversion from '@/components/CurvaInversion';
 import ModalCompraPedido from '@/components/ModalCompraPedido';
 import ModalEmitirFactura from '@/components/ModalEmitirFactura';
+import ModuloXubioFinanzas, { CUENTAS_TESORERIA_MB } from '@/components/ModuloXubioFinanzas';
 import {
   Plus,
   Search,
@@ -29,6 +30,8 @@ import {
   Receipt,
   KeyRound,
   Building,
+  Landmark,
+  Calculator,
 } from 'lucide-react';
 
 const CATEGORIAS_INGRESO = [
@@ -76,6 +79,11 @@ export default function FinanzasClient({
   const [movimientos, setMovimientos] = useState<any[]>(movimientosIniciales);
 
   const [monedaVista, setMonedaVista] = useState<'USD' | 'ARS'>('ARS');
+
+  // Pestaña principal estilo Xubio
+  const [seccionXubio, setSeccionXubio] = useState<
+    'movimientos' | 'tesoreria' | 'ctacte' | 'impuestos'
+  >('movimientos');
 
   const [busqueda, setBusqueda] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('Todos');
@@ -163,7 +171,7 @@ export default function FinanzasClient({
   const [estado, setEstado] = useState('Abonado');
   const [archivoUrl, setArchivoUrl] = useState('');
   const [archivoNombre, setArchivoNombre] = useState('');
-  const [formaPago, setFormaPago] = useState('Transferencia');
+  const [formaPago, setFormaPago] = useState('Banco Galicia ARS');
   const [fecha, setFecha] = useState(() => new Date().toISOString().split('T')[0]);
   const [proyectoCodigo, setProyectoCodigo] = useState('');
   const [clienteId, setClienteId] = useState('');
@@ -252,6 +260,7 @@ export default function FinanzasClient({
             estado: g.estado,
             proyecto: 'General · Gastos Fijos Estudio',
             proyecto_codigo: null,
+            forma_pago: g.moneda === 'USD' ? 'Banco Galicia USD' : 'Banco Galicia ARS',
           };
         });
 
@@ -483,7 +492,7 @@ export default function FinanzasClient({
     setEstado('Abonado');
     setArchivoUrl('');
     setArchivoNombre('');
-    setFormaPago('Transferencia');
+    setFormaPago(monedaVista === 'USD' ? 'Banco Galicia USD' : 'Banco Galicia ARS');
     setFecha(hoy);
     setProyectoCodigo('');
     setClienteId('');
@@ -537,7 +546,7 @@ export default function FinanzasClient({
     setEstado(m.estado || (tipoMov === 'Ingreso' ? 'Abonado' : 'Resta abonar'));
     setArchivoUrl(m.archivo_url || '');
     setArchivoNombre(m.archivo_nombre || '');
-    setFormaPago(m.forma_pago || 'Transferencia');
+    setFormaPago(m.forma_pago || (monMov === 'USD' ? 'Banco Galicia USD' : 'Banco Galicia ARS'));
     setFecha(m.fecha || new Date().toISOString().split('T')[0]);
 
     const proyEncontrado = proyectos.find(
@@ -796,6 +805,7 @@ export default function FinanzasClient({
       'Categoria',
       'Concepto',
       'Proyecto',
+      'Cuenta / Medio',
       'Estado',
       'Moneda',
       'Importe',
@@ -806,6 +816,7 @@ export default function FinanzasClient({
       m.categoria || '',
       `"${String(m.concepto || '').replace(/"/g, '""')}"`,
       `"${String(m.proyecto || 'General').replace(/"/g, '""')}"`,
+      `"${String(m.forma_pago || '').replace(/"/g, '""')}"`,
       m.estado || '',
       m.moneda || monedaVista,
       obtenerImporteFila(m),
@@ -895,7 +906,7 @@ export default function FinanzasClient({
             Finanzas ({monedaVista})
           </h1>
           <p className="text-xs sm:text-sm text-gray-300 mt-1">
-            Honorarios cobrados, facturados, pendientes y gastos en la moneda seleccionada
+            Honorarios cobrados, facturación electrónica, tesorería, cuentas corrientes e IVA
           </p>
         </div>
 
@@ -1022,118 +1033,379 @@ export default function FinanzasClient({
         </div>
       </div>
 
-      {/* VISTA MÓVIL NATIVA (< 768px) */}
-      <div className="md:hidden space-y-4">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setModalFactura(true)}
-            className="py-2.5 rounded-xl bg-[#242424] border border-[#D4EE36]/50 text-xs font-extrabold text-[#D4EE36] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Receipt className="w-3.5 h-3.5" /> Emitir Factura
-          </button>
+      {/* PESTAÑAS DEL CIRCUITO CONTABLE XUBIO (PC Y MÓVIL) */}
+      <div className="flex items-center gap-2 mb-5 bg-[#181818] p-1.5 rounded-2xl border border-white/10 overflow-x-auto no-scrollbar">
+        {[
+          { id: 'movimientos', label: 'Movimientos y Facturación', icon: List },
+          { id: 'tesoreria', label: 'Tesorería (6 Cuentas y Cheques)', icon: Landmark },
+          { id: 'ctacte', label: 'Cuentas Corrientes y Pagos', icon: Truck },
+          { id: 'impuestos', label: 'Impuestos y Libros IVA', icon: Calculator },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const activo = seccionXubio === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSeccionXubio(tab.id as any)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 flex-shrink-0 cursor-pointer transition-colors ${
+                activo ? 'bg-[#D4EE36] text-black shadow' : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-          <button
-            type="button"
-            onClick={() => setModalGastosFijos(true)}
-            className="py-2.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-gray-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Building className="w-3.5 h-3.5 text-[#D4EE36]" /> Gastos Fijos
-          </button>
-        </div>
+      {/* VISTAS XUBIO: TESORERÍA, CUENTAS CORRIENTES O IMPUESTOS */}
+      {seccionXubio !== 'movimientos' && (
+        <ModuloXubioFinanzas
+          vistaActiva={seccionXubio}
+          movimientos={movimientos}
+          clientes={clientes}
+          proveedores={proveedores}
+          vistaRestringida={vistaRestringida}
+          onActualizado={(msg) => {
+            mostrarToast(msg);
+            router.refresh();
+          }}
+        />
+      )}
 
-        <button
-          type="button"
-          onClick={() => setVistaRestringida(!vistaRestringida)}
-          className="w-full py-2.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-gray-200 inline-flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <Lock className="w-3.5 h-3.5" />
-          {vistaRestringida ? 'Mostrar importes' : 'Restringir vista'}
-        </button>
+      {/* VISTA PRINCIPAL: MOVIMIENTOS Y FACTURACIÓN */}
+      {seccionXubio === 'movimientos' && (
+        <>
+          {/* VISTA MÓVIL NATIVA (< 768px) */}
+          <div className="md:hidden space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setModalFactura(true)}
+                className="py-2.5 rounded-xl bg-[#242424] border border-[#D4EE36]/50 text-xs font-extrabold text-[#D4EE36] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Receipt className="w-3.5 h-3.5" /> Emitir Factura
+              </button>
 
-        <div className="grid grid-cols-2 gap-1.5 bg-[#181818] p-1 rounded-2xl border border-white/10">
-          <button
-            type="button"
-            onClick={() => setTabMovilFinanzas('movimientos')}
-            className={`py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              tabMovilFinanzas === 'movimientos'
-                ? 'bg-[#242424] text-[#D4EE36]'
-                : 'text-gray-400'
-            }`}
-          >
-            <List className="w-3.5 h-3.5" /> Movimientos
-          </button>
-          <button
-            type="button"
-            onClick={() => setTabMovilFinanzas('saldos')}
-            className={`py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              tabMovilFinanzas === 'saldos'
-                ? 'bg-[#242424] text-[#D4EE36]'
-                : 'text-gray-400'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" /> Saldos por proveedor
-          </button>
-        </div>
-
-        <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar por concepto, código de obra..."
-                className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
-              />
+              <button
+                type="button"
+                onClick={() => setModalGastosFijos(true)}
+                className="py-2.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-gray-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Building className="w-3.5 h-3.5 text-[#D4EE36]" /> Gastos Fijos
+              </button>
             </div>
 
             <button
               type="button"
-              onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
-              className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
-                filtrosMovilAbiertos || filtrosActivosCount > 0
-                  ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
-                  : 'bg-[#121212] border-white/10 text-gray-200'
-              }`}
+              onClick={() => setVistaRestringida(!vistaRestringida)}
+              className="w-full py-2.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-gray-200 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ''}
+              <Lock className="w-3.5 h-3.5" />
+              {vistaRestringida ? 'Mostrar importes' : 'Restringir vista'}
+            </button>
+
+            <div className="grid grid-cols-2 gap-1.5 bg-[#181818] p-1 rounded-2xl border border-white/10">
+              <button
+                type="button"
+                onClick={() => setTabMovilFinanzas('movimientos')}
+                className={`py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tabMovilFinanzas === 'movimientos'
+                    ? 'bg-[#242424] text-[#D4EE36]'
+                    : 'text-gray-400'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" /> Movimientos
+              </button>
+              <button
+                type="button"
+                onClick={() => setTabMovilFinanzas('saldos')}
+                className={`py-2.5 rounded-xl text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                  tabMovilFinanzas === 'saldos'
+                    ? 'bg-[#242424] text-[#D4EE36]'
+                    : 'text-gray-400'
+                }`}
+              >
+                <Truck className="w-3.5 h-3.5" /> Saldos por proveedor
+              </button>
+            </div>
+
+            <div className="bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar por concepto, código de obra..."
+                    className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
+                    filtrosMovilAbiertos || filtrosActivosCount > 0
+                      ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
+                      : 'bg-[#121212] border-white/10 text-gray-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ''}
+                </button>
+              </div>
+
+              {filtrosMovilAbiertos && (
+                <div className="space-y-2.5 pt-2 border-t border-white/10">
+                  <select
+                    value={filtroTipo}
+                    onChange={(e) => setFiltroTipo(e.target.value)}
+                    className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+                  >
+                    <option value="Todos">Tipo: Todos</option>
+                    <option value="Ingreso">Ingreso</option>
+                    <option value="Egreso">Egreso</option>
+                  </select>
+
+                  <select
+                    value={filtroEstado}
+                    onChange={(e) => setFiltroEstado(e.target.value)}
+                    className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+                  >
+                    <option value="Todos">Estado: Todos</option>
+                    {ESTADOS_MOVIMIENTO.map((est) => (
+                      <option key={est} value={est}>
+                        {est}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+                    <select
+                      value={filtroPeriodo}
+                      onChange={(e) => setFiltroPeriodo(e.target.value)}
+                      className="flex-1 bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+                    >
+                      <option value="Todos">Período: Todos</option>
+                      <option value="Este mes">Período: Este mes</option>
+                      <option value="Este año">Período: Este año</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {tabMovilFinanzas === 'movimientos' ? (
+                movimientosFiltrados.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-gray-400">
+                    No se encontraron movimientos registrados en {monedaVista} para el filtro
+                    seleccionado.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/10 border-t border-white/10">
+                    {movimientosFiltrados.map((m) => {
+                      const esEg = esEgresoFila(m);
+                      const estadoActualFila = m.estado || (esEg ? 'Resta abonar' : 'Abonado');
+                      const badgeClase = obtenerBadgeEstado(estadoActualFila);
+                      const valorFila = obtenerImporteFila(m);
+                      const montoFormateado = `${esEg ? '-' : '+'}${monedaVista} $${valorFila.toLocaleString(
+                        'es-AR',
+                        {
+                          minimumFractionDigits: valorFila % 1 === 0 ? 0 : 2,
+                          maximumFractionDigits: 2,
+                        }
+                      )}`;
+
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => abrirModalEditar(m)}
+                          className="py-4 space-y-2 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-extrabold text-white leading-snug">
+                                {m.concepto}
+                              </div>
+                              <div className="text-[11px] text-gray-400 mt-0.5">
+                                {formatearFechaTabla(m.fecha)} · {m.proyecto || 'General'}
+                                {m.forma_pago ? ` · ${m.forma_pago}` : ''}
+                              </div>
+                            </div>
+
+                            <span
+                              className={`text-xs font-extrabold flex-shrink-0 ${
+                                esEg ? 'text-rose-400' : 'text-emerald-400'
+                              }`}
+                            >
+                              {vistaRestringida ? '••••••' : montoFormateado}
+                            </span>
+                          </div>
+
+                          <div
+                            className="flex items-center justify-between gap-2 pt-1"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <select
+                              value={estadoActualFila}
+                              onChange={(e) => cambiarEstadoMovimientoDirecto(e, m)}
+                              className={`px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer outline-none ${badgeClase}`}
+                            >
+                              {ESTADOS_MOVIMIENTO.map((est) => (
+                                <option key={est} value={est} className="bg-[#181818] text-white">
+                                  {est}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() => abrirModalEditar(m)}
+                              className="px-3 py-1.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                            >
+                              Más info →
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : saldosPorProveedor.length === 0 ? (
+                <div className="py-10 text-center text-xs text-gray-400">
+                  No hay compras o gastos por proveedor registrados en {monedaVista}.
+                </div>
+              ) : (
+                <div className="divide-y divide-white/10 border-t border-white/10">
+                  {saldosPorProveedor.map((sp) => (
+                    <div key={sp.proveedor} className="py-3.5 space-y-1.5">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-sm font-extrabold text-white">{sp.proveedor}</span>
+                        <span className="text-xs text-gray-400">
+                          {sp.cantidad} {sp.cantidad === 1 ? 'mov.' : 'movs.'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs">
+                        <span className="text-gray-400">
+                          Abonado:{' '}
+                          <strong className="text-emerald-400">
+                            {vistaRestringida ? '••••' : formatearMonedaKPI(sp.totalPagado)}
+                          </strong>
+                        </span>
+                        <span className="text-gray-400">
+                          Pendiente:{' '}
+                          <strong className="text-rose-400">
+                            {vistaRestringida ? '••••' : formatearMonedaKPI(sp.totalPendiente)}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* BOTÓN FLOTANTE + NUEVO MOVIMIENTO ENCIMA DEL DOCK INFERIOR */}
+            <button
+              type="button"
+              onClick={abrirModalNuevo}
+              className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo movimiento
             </button>
           </div>
 
-          {filtrosMovilAbiertos && (
-            <div className="space-y-2.5 pt-2 border-t border-white/10">
-              <select
-                value={filtroTipo}
-                onChange={(e) => setFiltroTipo(e.target.value)}
-                className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
-              >
-                <option value="Todos">Tipo: Todos</option>
-                <option value="Ingreso">Ingreso</option>
-                <option value="Egreso">Egreso</option>
-              </select>
+          {/* CONTENEDOR DESKTOP (>= 768px) */}
+          <div className="hidden md:block">
+            <CurvaInversion
+              movimientos={movimientosFiltrados}
+              moneda={monedaVista}
+              vistaRestringida={vistaRestringida}
+              titulo={`Curva de Inversión y Flujo de Caja (${monedaVista})`}
+              subtitulo="Evolución acumulada de honorarios cobrados, facturados y gastos en la moneda seleccionada"
+            />
 
-              <select
-                value={filtroEstado}
-                onChange={(e) => setFiltroEstado(e.target.value)}
-                className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
-              >
-                <option value="Todos">Estado: Todos</option>
-                {ESTADOS_MOVIMIENTO.map((est) => (
-                  <option key={est} value={est}>
-                    {est}
-                  </option>
-                ))}
-              </select>
+            {/* BARRA DE BÚSQUEDA Y FILTROS */}
+            <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 mb-5 shadow-xl space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[260px]">
+                  <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={busqueda}
+                    onChange={(e) => setBusqueda(e.target.value)}
+                    placeholder="Buscar por concepto, código de obra (OBR-2026-01), categoría o comprobante"
+                    className="w-full bg-[#181818] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
+                  />
+                </div>
+
+                <select
+                  value={filtroTipo}
+                  onChange={(e) => setFiltroTipo(e.target.value)}
+                  className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 cursor-pointer"
+                >
+                  <option value="Todos">Tipo: Todos</option>
+                  <option value="Ingreso">Ingreso</option>
+                  <option value="Egreso">Egreso</option>
+                </select>
+
+                <select
+                  value={filtroEstado}
+                  onChange={(e) => setFiltroEstado(e.target.value)}
+                  className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 cursor-pointer"
+                >
+                  <option value="Todos">Estado: Todos</option>
+                  <option value="Abonado">Abonado</option>
+                  <option value="Resta abonar">Resta abonar</option>
+                  <option value="Cobrado">Cobrado</option>
+                  <option value="Facturado">Facturado</option>
+                  <option value="Pendiente">Pendiente</option>
+                  <option value="Finalizado">Finalizado</option>
+                </select>
+
+                <div className="w-px h-6 bg-white/10 hidden xl:block" />
+
+                <button
+                  type="button"
+                  onClick={abrirModalNuevo}
+                  className="bg-[#181818] hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Importar
+                </button>
+
+                <button
+                  type="button"
+                  onClick={exportarCsv}
+                  className="bg-[#181818] hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Exportar
+                </button>
+
+                <div className="w-px h-6 bg-white/10 hidden xl:block" />
+
+                <button
+                  type="button"
+                  onClick={() => setVistaRestringida(!vistaRestringida)}
+                  className={`border px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                    vistaRestringida
+                      ? 'bg-[#EAB308]/15 border-[#EAB308]/40 text-[#EAB308]'
+                      : 'bg-[#181818] hover:bg-white/10 border-white/10 text-gray-200'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />{' '}
+                  {vistaRestringida ? 'Mostrar importes' : 'Restringir vista'}
+                </button>
+              </div>
 
               <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+                <Calendar className="w-4 h-4 text-[#EAB308]" />
                 <select
                   value={filtroPeriodo}
                   onChange={(e) => setFiltroPeriodo(e.target.value)}
-                  className="flex-1 bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
+                  className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-200 cursor-pointer"
                 >
                   <option value="Todos">Período: Todos</option>
                   <option value="Este mes">Período: Este mes</option>
@@ -1141,332 +1413,128 @@ export default function FinanzasClient({
                 </select>
               </div>
             </div>
-          )}
 
-          {tabMovilFinanzas === 'movimientos' ? (
-            movimientosFiltrados.length === 0 ? (
-              <div className="py-10 text-center text-xs text-gray-400">
-                No se encontraron movimientos registrados en {monedaVista} para el filtro
-                seleccionado.
-              </div>
-            ) : (
-              <div className="divide-y divide-white/10 border-t border-white/10">
-                {movimientosFiltrados.map((m) => {
-                  const esEg = esEgresoFila(m);
-                  const estadoActualFila = m.estado || (esEg ? 'Resta abonar' : 'Abonado');
-                  const badgeClase = obtenerBadgeEstado(estadoActualFila);
-                  const valorFila = obtenerImporteFila(m);
-                  const montoFormateado = `${esEg ? '-' : '+'}${monedaVista} $${valorFila.toLocaleString(
-                    'es-AR',
-                    {
-                      minimumFractionDigits: valorFila % 1 === 0 ? 0 : 2,
-                      maximumFractionDigits: 2,
-                    }
-                  )}`;
+            {/* TABLA DE MOVIMIENTOS */}
+            <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-2xl">
+              <h2 className="text-sm font-bold text-white mb-4">
+                Movimientos en {monedaVista} ({movimientosFiltrados.length})
+              </h2>
 
-                  return (
-                    <div
-                      key={m.id}
-                      onClick={() => abrirModalEditar(m)}
-                      className="py-4 space-y-2 cursor-pointer"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-extrabold text-white leading-snug">
-                            {m.concepto}
-                          </div>
-                          <div className="text-[11px] text-gray-400 mt-0.5">
-                            {formatearFechaTabla(m.fecha)} · {m.proyecto || 'General'}
-                          </div>
-                        </div>
-
-                        <span
-                          className={`text-xs font-extrabold flex-shrink-0 ${
-                            esEg ? 'text-rose-400' : 'text-emerald-400'
-                          }`}
-                        >
-                          {vistaRestringida ? '••••••' : montoFormateado}
-                        </span>
-                      </div>
-
-                      <div
-                        className="flex items-center justify-between gap-2 pt-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <select
-                          value={estadoActualFila}
-                          onChange={(e) => cambiarEstadoMovimientoDirecto(e, m)}
-                          className={`px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer outline-none ${badgeClase}`}
-                        >
-                          {ESTADOS_MOVIMIENTO.map((est) => (
-                            <option key={est} value={est} className="bg-[#181818] text-white">
-                              {est}
-                            </option>
-                          ))}
-                        </select>
-
-                        <button
-                          type="button"
-                          onClick={() => abrirModalEditar(m)}
-                          className="px-3 py-1.5 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
-                        >
-                          Más info →
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )
-          ) : saldosPorProveedor.length === 0 ? (
-            <div className="py-10 text-center text-xs text-gray-400">
-              No hay compras o gastos por proveedor registrados en {monedaVista}.
-            </div>
-          ) : (
-            <div className="divide-y divide-white/10 border-t border-white/10">
-              {saldosPorProveedor.map((sp) => (
-                <div key={sp.proveedor} className="py-3.5 space-y-1.5">
-                  <div className="flex justify-between items-center gap-2">
-                    <span className="text-sm font-extrabold text-white">{sp.proveedor}</span>
-                    <span className="text-xs text-gray-400">
-                      {sp.cantidad} {sp.cantidad === 1 ? 'mov.' : 'movs.'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-gray-400">
-                      Abonado:{' '}
-                      <strong className="text-emerald-400">
-                        {vistaRestringida ? '••••' : formatearMonedaKPI(sp.totalPagado)}
-                      </strong>
-                    </span>
-                    <span className="text-gray-400">
-                      Pendiente:{' '}
-                      <strong className="text-rose-400">
-                        {vistaRestringida ? '••••' : formatearMonedaKPI(sp.totalPendiente)}
-                      </strong>
-                    </span>
-                  </div>
+              {movimientosFiltrados.length === 0 ? (
+                <div className="py-12 text-center text-xs text-gray-400">
+                  No se encontraron movimientos registrados en {monedaVista} para el filtro
+                  seleccionado.
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* BOTÓN FLOTANTE + NUEVO MOVIMIENTO ENCIMA DEL DOCK INFERIOR */}
-        <button
-          type="button"
-          onClick={abrirModalNuevo}
-          className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo movimiento
-        </button>
-      </div>
-
-      {/* CONTENEDOR DESKTOP (>= 768px) */}
-      <div className="hidden md:block">
-        <CurvaInversion
-          movimientos={movimientosFiltrados}
-          moneda={monedaVista}
-          vistaRestringida={vistaRestringida}
-          titulo={`Curva de Inversión y Flujo de Caja (${monedaVista})`}
-          subtitulo="Evolución acumulada de honorarios cobrados, facturados y gastos en la moneda seleccionada"
-        />
-
-        {/* BARRA DE BÚSQUEDA Y FILTROS */}
-        <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 mb-5 shadow-xl space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[260px]">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar por concepto, código de obra (OBR-2026-01), categoría o comprobante"
-                className="w-full bg-[#181818] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-white/25"
-              />
-            </div>
-
-            <select
-              value={filtroTipo}
-              onChange={(e) => setFiltroTipo(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 cursor-pointer"
-            >
-              <option value="Todos">Tipo: Todos</option>
-              <option value="Ingreso">Ingreso</option>
-              <option value="Egreso">Egreso</option>
-            </select>
-
-            <select
-              value={filtroEstado}
-              onChange={(e) => setFiltroEstado(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-gray-200 cursor-pointer"
-            >
-              <option value="Todos">Estado: Todos</option>
-              <option value="Abonado">Abonado</option>
-              <option value="Resta abonar">Resta abonar</option>
-              <option value="Cobrado">Cobrado</option>
-              <option value="Facturado">Facturado</option>
-              <option value="Pendiente">Pendiente</option>
-              <option value="Finalizado">Finalizado</option>
-            </select>
-
-            <div className="w-px h-6 bg-white/10 hidden xl:block" />
-
-            <button
-              type="button"
-              onClick={abrirModalNuevo}
-              className="bg-[#181818] hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5" /> Importar
-            </button>
-
-            <button
-              type="button"
-              onClick={exportarCsv}
-              className="bg-[#181818] hover:bg-white/10 border border-white/10 text-gray-200 px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" /> Exportar
-            </button>
-
-            <div className="w-px h-6 bg-white/10 hidden xl:block" />
-
-            <button
-              type="button"
-              onClick={() => setVistaRestringida(!vistaRestringida)}
-              className={`border px-3.5 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${
-                vistaRestringida
-                  ? 'bg-[#EAB308]/15 border-[#EAB308]/40 text-[#EAB308]'
-                  : 'bg-[#181818] hover:bg-white/10 border-white/10 text-gray-200'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />{' '}
-              {vistaRestringida ? 'Mostrar importes' : 'Restringir vista'}
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#EAB308]" />
-            <select
-              value={filtroPeriodo}
-              onChange={(e) => setFiltroPeriodo(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2 text-xs font-semibold text-gray-200 cursor-pointer"
-            >
-              <option value="Todos">Período: Todos</option>
-              <option value="Este mes">Período: Este mes</option>
-              <option value="Este año">Período: Este año</option>
-            </select>
-          </div>
-        </div>
-
-        {/* TABLA DE MOVIMIENTOS */}
-        <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-2xl">
-          <h2 className="text-sm font-bold text-white mb-4">
-            Movimientos en {monedaVista} ({movimientosFiltrados.length})
-          </h2>
-
-          {movimientosFiltrados.length === 0 ? (
-            <div className="py-12 text-center text-xs text-gray-400">
-              No se encontraron movimientos registrados en {monedaVista} para el filtro seleccionado.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                    <th className="py-3 px-3">FECHA</th>
-                    <th className="py-3 px-3">CONCEPTO</th>
-                    <th className="py-3 px-3">PROYECTO</th>
-                    <th className="py-3 px-3">ESTADO</th>
-                    <th className="py-3 px-3 text-right">IMPORTE</th>
-                    <th className="py-3 px-3 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 text-sm">
-                  {movimientosFiltrados.map((m) => {
-                    const esEg = esEgresoFila(m);
-                    const estadoActualFila = m.estado || (esEg ? 'Resta abonar' : 'Abonado');
-                    const badgeClase = obtenerBadgeEstado(estadoActualFila);
-                    const valorFila = obtenerImporteFila(m);
-                    const montoFormateado = `${esEg ? '-' : '+'}${monedaVista} $${valorFila.toLocaleString(
-                      'es-AR',
-                      {
-                        minimumFractionDigits: valorFila % 1 === 0 ? 0 : 2,
-                        maximumFractionDigits: 2,
-                      }
-                    )}`;
-
-                    return (
-                      <tr
-                        key={m.id}
-                        onClick={() => abrirModalEditar(m)}
-                        className="group cursor-pointer hover:bg-[#EAB308]/10 hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#EAB308]/60 transition-all"
-                      >
-                        <td className="py-4 px-3 text-xs text-gray-300">
-                          {formatearFechaTabla(m.fecha)}
-                        </td>
-
-                        <td className="py-4 px-3">
-                          <div className="font-bold text-white group-hover:text-[#EAB308] text-xs transition-colors">
-                            {m.concepto}
-                          </div>
-                          <div className="text-[11px] text-gray-400 mt-0.5">
-                            {m.categoria ||
-                              (esEg ? 'Compras y Materiales de Obra' : 'Honorarios Proyecto')}
-                            {m.comprobante ? ` · ${m.comprobante}` : ''}
-                          </div>
-                        </td>
-
-                        <td className="py-4 px-3 text-xs font-semibold text-gray-200">
-                          {m.proyecto || 'General'}
-                        </td>
-
-                        <td
-                          className="py-4 px-3 text-xs"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <select
-                            value={estadoActualFila}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => cambiarEstadoMovimientoDirecto(e, m)}
-                            className={`px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer outline-none transition-colors ${badgeClase}`}
-                          >
-                            {ESTADOS_MOVIMIENTO.map((est) => (
-                              <option key={est} value={est} className="bg-[#181818] text-white">
-                                {est}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-
-                        <td
-                          className={`py-4 px-3 text-right text-xs font-extrabold ${
-                            esEg ? 'text-rose-400' : 'text-emerald-400'
-                          }`}
-                        >
-                          {vistaRestringida ? '••••••' : montoFormateado}
-                        </td>
-
-                        <td className="py-4 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              abrirModalEditar(m);
-                            }}
-                            className="px-3.5 py-1.5 rounded-xl border border-white/20 bg-white/5 text-white group-hover:border-[#EAB308] group-hover:bg-[#EAB308] group-hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
-                          >
-                            Más info <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                        <th className="py-3 px-3">FECHA</th>
+                        <th className="py-3 px-3">CONCEPTO</th>
+                        <th className="py-3 px-3">PROYECTO</th>
+                        <th className="py-3 px-3">CUENTA / MEDIO</th>
+                        <th className="py-3 px-3">ESTADO</th>
+                        <th className="py-3 px-3 text-right">IMPORTE</th>
+                        <th className="py-3 px-3 text-right"></th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody className="divide-y divide-white/10 text-sm">
+                      {movimientosFiltrados.map((m) => {
+                        const esEg = esEgresoFila(m);
+                        const estadoActualFila = m.estado || (esEg ? 'Resta abonar' : 'Abonado');
+                        const badgeClase = obtenerBadgeEstado(estadoActualFila);
+                        const valorFila = obtenerImporteFila(m);
+                        const montoFormateado = `${esEg ? '-' : '+'}${monedaVista} $${valorFila.toLocaleString(
+                          'es-AR',
+                          {
+                            minimumFractionDigits: valorFila % 1 === 0 ? 0 : 2,
+                            maximumFractionDigits: 2,
+                          }
+                        )}`;
+
+                        return (
+                          <tr
+                            key={m.id}
+                            onClick={() => abrirModalEditar(m)}
+                            className="group cursor-pointer hover:bg-[#EAB308]/10 hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#EAB308]/60 transition-all"
+                          >
+                            <td className="py-4 px-3 text-xs text-gray-300">
+                              {formatearFechaTabla(m.fecha)}
+                            </td>
+
+                            <td className="py-4 px-3">
+                              <div className="font-bold text-white group-hover:text-[#EAB308] text-xs transition-colors">
+                                {m.concepto}
+                              </div>
+                              <div className="text-[11px] text-gray-400 mt-0.5">
+                                {m.categoria ||
+                                  (esEg ? 'Compras y Materiales de Obra' : 'Honorarios Proyecto')}
+                                {m.comprobante ? ` · ${m.comprobante}` : ''}
+                              </div>
+                            </td>
+
+                            <td className="py-4 px-3 text-xs font-semibold text-gray-200">
+                              {m.proyecto || 'General'}
+                            </td>
+
+                            <td className="py-4 px-3 text-xs text-gray-300">
+                              {m.forma_pago || 'Banco Galicia ARS'}
+                            </td>
+
+                            <td
+                              className="py-4 px-3 text-xs"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <select
+                                value={estadoActualFila}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => cambiarEstadoMovimientoDirecto(e, m)}
+                                className={`px-3 py-1 rounded-full border text-[11px] font-bold cursor-pointer outline-none transition-colors ${badgeClase}`}
+                              >
+                                {ESTADOS_MOVIMIENTO.map((est) => (
+                                  <option
+                                    key={est}
+                                    value={est}
+                                    className="bg-[#181818] text-white"
+                                  >
+                                    {est}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+
+                            <td
+                              className={`py-4 px-3 text-right text-xs font-extrabold ${
+                                esEg ? 'text-rose-400' : 'text-emerald-400'
+                              }`}
+                            >
+                              {vistaRestringida ? '••••••' : montoFormateado}
+                            </td>
+
+                            <td className="py-4 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  abrirModalEditar(m);
+                                }}
+                                className="px-3.5 py-1.5 rounded-xl border border-white/20 bg-white/5 text-white group-hover:border-[#EAB308] group-hover:bg-[#EAB308] group-hover:text-black text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                              >
+                                Más info <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </>
+      )}
 
       {/* MODAL GASTOS FIJOS MENSUALES Y OFICINA */}
       {modalGastosFijos &&
@@ -1641,7 +1709,7 @@ export default function FinanzasClient({
                       : 'Nuevo Movimiento Financiero'}
                   </h2>
                   <p className="text-xs text-gray-400 mt-0.5">
-                    Registro multimoneda de honorarios, cobros y gastos
+                    Registro multimoneda imputado a Cajas y Bancos del estudio
                   </p>
                 </div>
                 <button
@@ -1704,7 +1772,7 @@ export default function FinanzasClient({
                       type="text"
                       value={comprobante}
                       onChange={(e) => setComprobante(e.target.value)}
-                      placeholder="Ej. FAC-A-0003-00189"
+                      placeholder="Ej. FAC-A-0001-00000189"
                       className="w-full bg-[#121212] border border-gray-700/80 rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-500"
                     />
                   </div>
@@ -1734,6 +1802,7 @@ export default function FinanzasClient({
                       onChange={(e) => {
                         const m = e.target.value as 'USD' | 'ARS';
                         setMoneda(m);
+                        setFormaPago(m === 'USD' ? 'Banco Galicia USD' : 'Banco Galicia ARS');
                         if (m === 'ARS') {
                           setMostrarMasDatos(true);
                           consultarDolarBna(fechaConversion || fecha, importe);
@@ -1773,6 +1842,9 @@ export default function FinanzasClient({
                       className="w-full bg-[#121212] border border-gray-700/80 rounded-lg px-3 py-2.5 text-sm text-white"
                     >
                       <option value="Factura A">Factura A</option>
+                      <option value="Factura de Crédito Electrónica MiPyME (FCE)">
+                        FCE MiPyME A
+                      </option>
                       <option value="Factura B">Factura B</option>
                       <option value="Factura C">Factura C</option>
                       <option value="Recibo">Recibo</option>
@@ -1830,18 +1902,20 @@ export default function FinanzasClient({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      Forma de pago
+                      Cuenta de Tesorería / Medio de pago
                     </label>
                     <select
                       value={formaPago}
                       onChange={(e) => setFormaPago(e.target.value)}
-                      className="w-full bg-[#121212] border border-gray-700/80 rounded-lg px-3 py-2.5 text-sm text-white"
+                      className="w-full bg-[#121212] border border-gray-700/80 rounded-lg px-3 py-2.5 text-sm text-white font-bold"
                     >
-                      <option value="Transferencia">Transferencia</option>
-                      <option value="Efectivo">Efectivo</option>
+                      {CUENTAS_TESORERIA_MB.map((cta) => (
+                        <option key={cta.id} value={cta.nombre}>
+                          {cta.nombre}
+                        </option>
+                      ))}
                       <option value="Cheque / E-Cheq">Cheque / E-Cheq</option>
                       <option value="Tarjeta de Crédito / Débito">Tarjeta de Crédito / Débito</option>
-                      <option value="Cuenta Corriente">Cuenta Corriente</option>
                     </select>
                   </div>
                 </div>
