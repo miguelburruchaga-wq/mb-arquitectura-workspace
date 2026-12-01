@@ -32,6 +32,7 @@ const ROLES_EQUIPO = [
   'Coordinador/a BIM y Documentación',
   'Jefe de Obra / Sobrestante',
   'Cómputos, Presupuestos y Compras',
+  'Administrativo / Administración y Finanzas',
   'Asesor Estructural / Instalaciones',
   'Dibujante Técnico / Renderista',
 ];
