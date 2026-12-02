@@ -56,7 +56,10 @@ export default async function PaginaFichaProyecto({
     { data: equipo },
     { data: documentos },
   ] = await Promise.all([
-    supabase.from('clientes').select('*').order('nombre', { ascending: true }),
+    supabase
+      .from('clientes')
+      .select('id, codigo, nombre, cuit, direccion')
+      .order('nombre', { ascending: true }),
     supabase
       .from('movimientos')
       .select('*')
@@ -77,9 +80,16 @@ export default async function PaginaFichaProyecto({
       .select(
         'id, proyecto_codigo, proyecto_nombre, proveedor, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado'
       )
+      .eq('proyecto_codigo', codigoProy)
       .order('fecha', { ascending: false }),
-    supabase.from('proveedores').select('*').order('nombre', { ascending: true }),
-    supabase.from('equipo').select('*').order('nombre', { ascending: true }),
+    supabase
+      .from('proveedores')
+      .select('id, codigo, nombre, cuit, rubro')
+      .order('nombre', { ascending: true }),
+    supabase
+      .from('equipo')
+      .select('id, nombre, rol, foto_url')
+      .order('nombre', { ascending: true }),
     supabase
       .from('documentos')
       .select('*')
