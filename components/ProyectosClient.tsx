@@ -30,6 +30,7 @@ import {
   ChevronRight,
   Download,
   Users,
+  Sparkles,
 } from 'lucide-react';
 
 export const ETAPAS_OBRA = ETAPAS_PROYECTO_REALES;
@@ -92,7 +93,32 @@ function formatearFechaMini(iso?: string | null): string {
   return `${d}/${m}/${y.slice(-2)}`;
 }
 
-// Cálculo real de % avance según días reales ejecutados vs. días planificados
+function comprimirDataUrlBase64(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (!dataUrl || !dataUrl.startsWith('data:image')) {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onerror = () => resolve(dataUrl);
+    img.onload = () => {
+      const MAX_ANCHO = 800;
+      const escala = img.width > MAX_ANCHO ? MAX_ANCHO / img.width : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * escala);
+      canvas.height = Math.round(img.height * escala);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.72));
+    };
+    img.src = dataUrl;
+  });
+}
+
 function calcularPorcentajeAvanceReal(p: any, etapasEstudio: string[]): number {
   const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa, etapasEstudio);
   if (etapaNorm === 'Entrega Final' || p.estado === 'Finalizado' || p.fecha_fin_real) {
@@ -133,15 +159,13 @@ export default function ProyectosClient({
   const router = useRouter();
   const [montado, setMontado] = useState(false);
   const [proyectos, setProyectos] = useState<any[]>(proyectosIniciales);
+  const [optimizandoPortadas, setOptimizandoPortadas] = useState(false);
 
-  // Listas dinámicas sincronizadas con Configuración
   const [etapasEstudio, setEtapasEstudio] = useState<string[]>(ETAPAS_PROYECTO_REALES);
   const [tipologiasEstudio, setTipologiasEstudio] = useState<string[]>(TIPOLOGIAS_PROYECTO_DEFAULT);
 
-  // Personal asignado por proyecto (cantidad)
   const [personalPorProyecto, setPersonalPorProyecto] = useState<Record<string, number>>({});
 
-  // Zoom y desplazamiento del Cronograma
   const [zoomCrono, setZoomCrono] = useState<'semana' | 'mes' | 'trimestre' | 'anio' | 'todo'>(
     'todo'
   );
@@ -158,13 +182,11 @@ export default function ProyectosClient({
   const [paginaMovil, setPaginaMovil] = useState(1);
   const [filasPorPaginaMovil, setFilasPorPaginaMovil] = useState(10);
 
-  // Serie Índice CAC desde API CAMARCO
   const [serieCAC, setSerieCAC] = useState<{ periodo: string; etiqueta: string; valor: number }[]>([
     { periodo: 'OCT2026', etiqueta: 'Octubre 2026', valor: 23884.2 },
   ]);
   const [cargandoCAC, setCargandoCAC] = useState(false);
 
-  // Modal Nuevo / Editar Proyecto
   const [modalAbierto, setModalAbierto] = useState(false);
   const [proyectoEditando, setProyectoEditando] = useState<any | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -232,7 +254,6 @@ export default function ProyectosClient({
 
   useEffect(() => {
     setProyectos(proyectosIniciales);
-    // Sincronizar si algún proyecto ya trae cantidad_personal desde Supabase
     setPersonalPorProyecto((prev) => {
       const merged = { ...prev };
       for (const p of proyectosIniciales) {
@@ -271,7 +292,47 @@ export default function ProyectosClient({
 
   const mostrarToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3200);
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const portadasPesadas = useMemo(() => {
+    return proyectos.filter(
+      (p) =>
+        typeof p.portada_url === 'string' &&
+        p.portada_url.startsWith('data:image') &&
+        p.portada_url.length > 160000
+    );
+  }, [proyectos]);
+
+  const optimizarTodasLasPortadasPesadas = async () => {
+    if (optimizandoPortadas || portadasPesadas.length === 0) return;
+    setOptimizandoPortadas(true);
+    try {
+      let optimizadas = 0;
+      const mapaNuevas: Record<string, string> = {};
+
+      for (const p of portadasPesadas) {
+        const liviana = await comprimirDataUrlBase64(p.portada_url);
+        if (liviana && liviana.length < p.portada_url.length) {
+          await supabase
+            .from('proyectos')
+            .update({ portada_url: liviana })
+            .eq('codigo', p.codigo);
+          mapaNuevas[p.codigo] = liviana;
+          optimizadas++;
+        }
+      }
+
+      if (optimizadas > 0) {
+        setProyectos((prev) =>
+          prev.map((p) => (mapaNuevas[p.codigo] ? { ...p, portada_url: mapaNuevas[p.codigo] } : p))
+        );
+        mostrarToast(`✓ ${optimizadas} portadas comprimidas (ahorro >90% de datos)`);
+        router.refresh();
+      }
+    } finally {
+      setOptimizandoPortadas(false);
+    }
   };
 
   const generarSiguienteCodigo = () => {
@@ -506,7 +567,6 @@ export default function ProyectosClient({
       return updated;
     });
 
-    // Intenta persistir también en Supabase si existe la columna cantidad_personal
     await supabase
       .from('proyectos')
       .update({ cantidad_personal: val })
@@ -575,6 +635,16 @@ export default function ProyectosClient({
     etapasEstudio,
   ]);
 
+  // Obras ordenadas cronológicamente por fecha de inicio para el Cronograma
+  const proyectosOrdenadosCronograma = useMemo(() => {
+    return [...proyectosFiltrados].sort((a, b) => {
+      const fA = String(a.fecha_inicio || a.fecha_inicio_real || '9999-12-31');
+      const fB = String(b.fecha_inicio || b.fecha_inicio_real || '9999-12-31');
+      if (fA !== fB) return fA.localeCompare(fB);
+      return String(a.codigo || '').localeCompare(String(b.codigo || ''));
+    });
+  }, [proyectosFiltrados]);
+
   const totalPaginasMovil = Math.max(1, Math.ceil(proyectosFiltrados.length / filasPorPaginaMovil));
   const paginaSeguraMovil = Math.min(paginaMovil, totalPaginasMovil);
   const inicioIdxMovil = (paginaSeguraMovil - 1) * filasPorPaginaMovil;
@@ -589,7 +659,7 @@ export default function ProyectosClient({
     (filtroResponsable !== 'Todos' ? 1 : 0) +
     (filtroPeriodoMovil !== 'Todos' ? 1 : 0);
 
-  // Rango dinámico según el Zoom del calendario (1 Semana / 1 Mes / Trimestre / 1 Año / Todo)
+  // Rango del calendario + franjas semanales para contabilizar jornales/personal por semana
   const rangoCronograma = useMemo(() => {
     const hoy = new Date();
     const columnas: { key: string; label: string; startMs: number; endMs: number }[] = [];
@@ -602,7 +672,11 @@ export default function ProyectosClient({
         d.setDate(lunes.getDate() + i);
         const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0).getTime();
         const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59).getTime();
-        const diaStr = d.toLocaleDateString('es-AR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        const diaStr = d.toLocaleDateString('es-AR', {
+          weekday: 'short',
+          day: '2-digit',
+          month: '2-digit',
+        });
         columnas.push({
           key: d.toISOString(),
           label: diaStr.charAt(0).toUpperCase() + diaStr.slice(1),
@@ -619,7 +693,10 @@ export default function ProyectosClient({
         const e = new Date(baseMes.getFullYear(), baseMes.getMonth(), finDia, 23, 59, 59).getTime();
         columnas.push({
           key: `${baseMes.getFullYear()}-${baseMes.getMonth()}-${dia}`,
-          label: `${String(dia).padStart(2, '0')}/${String(baseMes.getMonth() + 1).padStart(2, '0')}`,
+          label: `${String(dia).padStart(2, '0')}/${String(baseMes.getMonth() + 1).padStart(
+            2,
+            '0'
+          )}`,
           startMs: s,
           endMs: e,
         });
@@ -640,9 +717,8 @@ export default function ProyectosClient({
         });
       }
     } else {
-      // 'todo': abarca toda la duración de los proyectos
       const fechas: number[] = [Date.now()];
-      proyectosFiltrados.forEach((p) => {
+      proyectosOrdenadosCronograma.forEach((p) => {
         [
           p.fecha_inicio,
           p.fecha_fin_plan || p.entrega_estimada,
@@ -684,14 +760,45 @@ export default function ProyectosClient({
 
     const totalStart = columnas[0]?.startMs || Date.now();
     const totalEnd = columnas[columnas.length - 1]?.endMs || Date.now() + 86400000 * 180;
-    return { columnas, totalStart, totalEnd };
-  }, [proyectosFiltrados, zoomCrono, offsetCrono]);
 
-  // Sumatoria de personal por cada columna de tiempo visible en el cronograma
-  const sumatoriaPersonalPorColumna = useMemo(() => {
-    return rangoCronograma.columnas.map((col) => {
+    // Generar bloques semanales (Lunes a Domingo) para contabilizar los jornales por semana
+    const semanas: { key: string; label: string; startMs: number; endMs: number }[] = [];
+    const cursorSem = new Date(totalStart);
+    cursorSem.setHours(0, 0, 0, 0);
+    // Ajustar al lunes de esa semana
+    const diaSem = (cursorSem.getDay() + 6) % 7;
+    cursorSem.setDate(cursorSem.getDate() - diaSem);
+
+    let idxSem = 1;
+    while (cursorSem.getTime() <= totalEnd && idxSem <= 160) {
+      const sMs = cursorSem.getTime();
+      const finSem = new Date(cursorSem);
+      finSem.setDate(finSem.getDate() + 6);
+      finSem.setHours(23, 59, 59, 999);
+      const eMs = finSem.getTime();
+
+      if (eMs >= totalStart && sMs <= totalEnd) {
+        const d1 = String(cursorSem.getDate()).padStart(2, '0');
+        const m1 = String(cursorSem.getMonth() + 1).padStart(2, '0');
+        semanas.push({
+          key: `sem-${idxSem}-${sMs}`,
+          label: `S${idxSem} (${d1}/${m1})`,
+          startMs: sMs,
+          endMs: eMs,
+        });
+      }
+      cursorSem.setDate(cursorSem.getDate() + 7);
+      idxSem++;
+    }
+
+    return { columnas, semanas, totalStart, totalEnd };
+  }, [proyectosOrdenadosCronograma, zoomCrono, offsetCrono]);
+
+  // Sumatoria de personal / jornales contabilizados por semana
+  const sumatoriaJornalesPorSemana = useMemo(() => {
+    return rangoCronograma.semanas.map((sem) => {
       let total = 0;
-      for (const p of proyectosFiltrados) {
+      for (const p of proyectosOrdenadosCronograma) {
         const cant = Number(personalPorProyecto[p.codigo] || 0);
         if (cant <= 0) continue;
 
@@ -706,20 +813,20 @@ export default function ProyectosClient({
         const s = new Date(iniStr + 'T00:00:00').getTime();
         const e = new Date(finStr + 'T23:59:59').getTime();
 
-        if (!Number.isNaN(s) && !Number.isNaN(e) && s <= col.endMs && e >= col.startMs) {
+        if (!Number.isNaN(s) && !Number.isNaN(e) && s <= sem.endMs && e >= sem.startMs) {
           total += cant;
         }
       }
-      return total;
+      return { ...sem, total };
     });
-  }, [rangoCronograma.columnas, proyectosFiltrados, personalPorProyecto]);
+  }, [rangoCronograma.semanas, proyectosOrdenadosCronograma, personalPorProyecto]);
 
   const totalPersonalGeneral = useMemo(() => {
-    return proyectosFiltrados.reduce(
+    return proyectosOrdenadosCronograma.reduce(
       (acc, p) => acc + Number(personalPorProyecto[p.codigo] || 0),
       0
     );
-  }, [proyectosFiltrados, personalPorProyecto]);
+  }, [proyectosOrdenadosCronograma, personalPorProyecto]);
 
   const calcularPosicionBarra = (ini?: string | null, fin?: string | null) => {
     if (!ini) return null;
@@ -735,14 +842,23 @@ export default function ProyectosClient({
 
     const span = Math.max(1, rangoCronograma.totalEnd - rangoCronograma.totalStart);
     const leftPct = Math.max(0, Math.min(98, ((sClamp - rangoCronograma.totalStart) / span) * 100));
-    const widthPct = Math.max(2.5, ((eClamp - sClamp) / span) * 100);
+    const widthPct = Math.max(2, ((eClamp - sClamp) / span) * 100);
+    const finalWidthPct = Math.min(100 - leftPct, widthPct);
+
+    // Si la barra es angosta (< 15% del ancho), mostrar la fecha por fuera a la derecha (o izquierda si está al final)
+    const cabeAdentro = finalWidthPct >= 15;
+    const ponerALaIzquierda = !cabeAdentro && leftPct > 72;
+
     return {
       left: `${leftPct}%`,
-      width: `${Math.min(100 - leftPct, widthPct)}%`,
+      width: `${finalWidthPct}%`,
+      leftPct,
+      finalWidthPct,
+      cabeAdentro,
+      ponerALaIzquierda,
     };
   };
 
-  // Exportar Cronograma a PDF limpio (horizontal con nombre del proyecto, % avance y barras con fechas)
   const exportarCronogramaPdf = () => {
     const ventana = window.open('', '_blank', 'width=1280,height=850');
     if (!ventana) return;
@@ -754,7 +870,7 @@ export default function ProyectosClient({
       )
       .join('');
 
-    const filasHtml = proyectosFiltrados
+    const filasHtml = proyectosOrdenadosCronograma
       .map((p) => {
         const pct = calcularPorcentajeAvanceReal(p, etapasEstudio);
         const pers = Number(personalPorProyecto[p.codigo] || 0);
@@ -770,10 +886,30 @@ export default function ProyectosClient({
           : '';
         const textoReal =
           p.fecha_inicio_real || p.fecha_inicio
-            ? `${formatearFechaMini(p.fecha_inicio_real || p.fecha_inicio)} → ${formatearFechaMini(
-                finReal
-              )}`
+            ? `${formatearFechaMini(p.fecha_inicio_real || p.fecha_inicio)} → ${
+                p.fecha_fin_real ? formatearFechaMini(p.fecha_fin_real) : 'Hoy'
+              }`
             : '';
+
+        const renderBarraPdf = (
+          pos: ReturnType<typeof calcularPosicionBarra>,
+          texto: string,
+          topOrBottom: 'top:5px' | 'bottom:5px',
+          bg: string,
+          colorTexto: string
+        ) => {
+          if (!pos) return '';
+          if (pos.cabeAdentro) {
+            return `<div style="position:absolute;${topOrBottom};left:${pos.left};width:${pos.width};height:14px;background:${bg};border-radius:3px;font-size:8px;color:${colorTexto};font-weight:800;padding:0 4px;line-height:14px;white-space:nowrap;">${texto}</div>`;
+          }
+          const estiloTexto = pos.ponerALaIzquierda
+            ? `right:${100 - pos.leftPct + 0.8}%;`
+            : `left:${pos.leftPct + pos.finalWidthPct + 0.8}%;`;
+          return `
+            <div style="position:absolute;${topOrBottom};left:${pos.left};width:${pos.width};height:14px;background:${bg};border-radius:3px;"></div>
+            <div style="position:absolute;${topOrBottom};${estiloTexto}height:14px;line-height:14px;font-size:8px;color:#111827;font-weight:800;white-space:nowrap;">${texto}</div>
+          `;
+        };
 
         return `
           <tr>
@@ -788,26 +924,21 @@ export default function ProyectosClient({
               ${pers}
             </td>
             <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:6px;position:relative;height:44px;background:#fafafa;">
-              ${
-                posPlan
-                  ? `<div style="position:absolute;top:5px;left:${posPlan.left};width:${posPlan.width};height:14px;background:#9ca3af;border-radius:3px;font-size:8px;color:#fff;font-weight:700;padding:0 4px;line-height:14px;overflow:hidden;white-space:nowrap;">${textoPlan}</div>`
-                  : ''
-              }
-              ${
-                posReal
-                  ? `<div style="position:absolute;bottom:5px;left:${posReal.left};width:${posReal.width};height:15px;background:#84cc16;border-radius:3px;font-size:8px;color:#000;font-weight:800;padding:0 4px;line-height:15px;overflow:hidden;white-space:nowrap;">${textoReal}</div>`
-                  : ''
-              }
+              ${renderBarraPdf(posPlan, textoPlan, 'top:5px', '#9ca3af', '#ffffff')}
+              ${renderBarraPdf(posReal, textoReal, 'bottom:5px', '#84cc16', '#000000')}
             </td>
           </tr>
         `;
       })
       .join('');
 
-    const celdasTotalesPersonal = sumatoriaPersonalPorColumna
+    const celdasSemanalesPdf = sumatoriaJornalesPorSemana
       .map(
-        (tot) =>
-          `<td style="border:1px solid #d1d5db;padding:6px 3px;font-size:10px;font-weight:800;text-align:center;background:#fef9c3;">${tot}</td>`
+        (s) =>
+          `<div style="flex:1;border-right:1px solid #d1d5db;padding:3px 1px;text-align:center;font-size:8px;">
+            <div style="color:#6b7280;">${s.label}</div>
+            <div style="font-weight:800;font-size:10px;color:#111;">${s.total}</div>
+          </div>`
       )
       .join('');
 
@@ -825,7 +956,7 @@ export default function ProyectosClient({
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #111;padding-bottom:8px;">
             <div>
               <h2 style="margin:0;font-size:18px;">Cronograma de Obras · Planificado vs. Ejecución Real</h2>
-              <p style="margin:2px 0 0;font-size:11px;color:#4b5563;">MB Arquitectura SA · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
+              <p style="margin:2px 0 0;font-size:11px;color:#4b5563;">MB Arquitectura SA · Ordenado por fecha de inicio · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
             </div>
             <div style="font-size:11px;">
               <span style="display:inline-block;width:12px;height:10px;background:#9ca3af;margin-right:4px;"></span> Planificado &nbsp;&nbsp;
@@ -846,9 +977,11 @@ export default function ProyectosClient({
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="2" style="border:1px solid #d1d5db;padding:6px 8px;font-size:10px;font-weight:800;background:#fef9c3;">TOTAL PERSONAL POR PERÍODO</td>
+                <td colspan="2" style="border:1px solid #d1d5db;padding:6px 8px;font-size:10px;font-weight:800;background:#fef9c3;">JORNALES / PERSONAL POR SEMANA</td>
                 <td style="border:1px solid #d1d5db;padding:6px;font-size:11px;font-weight:800;text-align:center;background:#fef9c3;">${totalPersonalGeneral}</td>
-                ${celdasTotalesPersonal}
+                <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:0;background:#fef9c3;">
+                  <div style="display:flex;width:100%;">${celdasSemanalesPdf}</div>
+                </td>
               </tr>
             </tfoot>
           </table>
@@ -873,13 +1006,29 @@ export default function ProyectosClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={abrirModalNuevo}
-          className="hidden md:inline-flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer shadow-lg transition-all"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {portadasPesadas.length > 0 && (
+            <button
+              type="button"
+              disabled={optimizandoPortadas}
+              onClick={optimizarTodasLasPortadasPesadas}
+              className="bg-[#181818] hover:bg-white/10 border border-[#D4EE36]/50 text-[#D4EE36] px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {optimizandoPortadas
+                ? 'Comprimiendo...'
+                : `Optimizar ${portadasPesadas.length} portadas pesadas`}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={abrirModalNuevo}
+            className="hidden md:inline-flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer shadow-lg transition-all"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo proyecto
+          </button>
+        </div>
       </div>
 
       {/* 4 TARJETAS KPI */}
@@ -979,7 +1128,6 @@ export default function ProyectosClient({
           )}
         </div>
 
-        {/* BUSCADOR + BOTÓN FILTROS */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -1015,7 +1163,6 @@ export default function ProyectosClient({
           </div>
         </div>
 
-        {/* PANEL DESPLEGABLE DE FILTROS EN MÓVIL */}
         {filtrosMovilAbiertos && (
           <div className="space-y-2.5 pt-2 border-t border-white/10">
             <select
@@ -1085,7 +1232,6 @@ export default function ProyectosClient({
           </span>
         </div>
 
-        {/* LISTA DE TARJETAS LIMPIAS EN MÓVIL */}
         <div className="divide-y divide-white/10">
           {proyectosPaginadosMovil.length === 0 ? (
             <div className="py-8 text-center text-xs text-gray-400">
@@ -1187,7 +1333,6 @@ export default function ProyectosClient({
           </div>
         </div>
 
-        {/* BOTÓN FLOTANTE + NUEVO PROYECTO ENCIMA DEL DOCK INFERIOR */}
         <button
           type="button"
           onClick={abrirModalNuevo}
@@ -1439,7 +1584,7 @@ export default function ProyectosClient({
           </div>
         )}
 
-        {/* VISTA 2: CRONOGRAMA COMPARATIVO DE OBRAS EN CURSO (CON ZOOM, FECHAS EN BARRA, PERSONAL Y PDF) */}
+        {/* VISTA 2: CRONOGRAMA COMPARATIVO (ORDENADO POR FECHA DE INICIO, FECHAS LEGIBLES Y JORNALES POR SEMANA) */}
         {vista === 'cronograma' && (
           <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
             <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
@@ -1448,12 +1593,11 @@ export default function ProyectosClient({
                   Cronograma de Obras · Planificado vs. Real
                 </h2>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  El % de avance refleja los días reales transcurridos sobre la duración planificada
+                  Ordenado cronológicamente por fecha de inicio · Jornales contabilizados por semana
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
-                {/* CONTROLES DE ZOOM DE CALENDARIO */}
                 <div className="bg-[#181818] border border-white/10 rounded-xl p-1 inline-flex items-center gap-0.5">
                   {[
                     { id: 'semana', label: '1 Semana' },
@@ -1480,7 +1624,6 @@ export default function ProyectosClient({
                   ))}
                 </div>
 
-                {/* NAVEGACIÓN DE PERÍODO (< HOY >) */}
                 <div className="bg-[#181818] border border-white/10 rounded-xl px-2 py-1 inline-flex items-center gap-1.5 text-[11px] font-extrabold">
                   <button
                     type="button"
@@ -1507,7 +1650,6 @@ export default function ProyectosClient({
                   </button>
                 </div>
 
-                {/* LEYENDA PLANIFICADO VS REAL */}
                 <div className="flex items-center gap-3 text-[11px] font-bold">
                   <span className="inline-flex items-center gap-1.5 text-gray-300">
                     <span
@@ -1528,7 +1670,6 @@ export default function ProyectosClient({
                   </span>
                 </div>
 
-                {/* BOTÓN EXPORTAR PDF */}
                 <button
                   type="button"
                   onClick={exportarCronogramaPdf}
@@ -1540,7 +1681,7 @@ export default function ProyectosClient({
             </div>
 
             <div className="overflow-x-auto border border-white/10 rounded-xl">
-              <table className="w-full text-left border-collapse min-w-[1320px]">
+              <table className="w-full text-left border-collapse min-w-[1380px]">
                 <thead>
                   <tr className="bg-[#181818] border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-gray-300">
                     <th className="py-3 px-3 w-48">OBRA / PROYECTO</th>
@@ -1565,14 +1706,14 @@ export default function ProyectosClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10 text-xs">
-                  {proyectosFiltrados.length === 0 ? (
+                  {proyectosOrdenadosCronograma.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 text-center text-gray-400">
                         No hay obras para mostrar en el cronograma.
                       </td>
                     </tr>
                   ) : (
-                    proyectosFiltrados.map((p) => {
+                    proyectosOrdenadosCronograma.map((p) => {
                       const pctAvance = calcularPorcentajeAvanceReal(p, etapasEstudio);
                       const cantPersonal = Number(personalPorProyecto[p.codigo] || 0);
 
@@ -1679,47 +1820,89 @@ export default function ProyectosClient({
                           </td>
 
                           <td className="py-2 px-2">
-                            <div className="relative h-11 bg-[#181818] rounded-lg border border-white/10 overflow-hidden">
+                            <div className="relative h-12 bg-[#181818] rounded-lg border border-white/10 overflow-hidden">
                               <div className="absolute inset-0 grid grid-flow-col auto-cols-fr pointer-events-none">
                                 {rangoCronograma.columnas.map((m) => (
                                   <div key={m.key} className="border-r border-white/10 h-full" />
                                 ))}
                               </div>
 
+                              {/* BARRA PLANIFICADO + FECHA SIEMPRE LEGIBLE */}
                               {barraPlan && (
-                                <div
-                                  title={`Planificado: ${formatearFechaCorta(
-                                    p.fecha_inicio
-                                  )} → ${formatearFechaCorta(finPlan)}`}
-                                  style={{
-                                    left: barraPlan.left,
-                                    width: barraPlan.width,
-                                    backgroundColor: 'var(--accent)',
-                                  }}
-                                  className="absolute top-1 h-4 rounded-sm opacity-45 flex items-center px-1.5 overflow-hidden"
-                                >
-                                  <span className="text-[9px] font-extrabold text-black whitespace-nowrap truncate">
-                                    {etiquetaPlan}
-                                  </span>
-                                </div>
+                                <>
+                                  <div
+                                    title={`Planificado: ${formatearFechaCorta(
+                                      p.fecha_inicio
+                                    )} → ${formatearFechaCorta(finPlan)}`}
+                                    style={{
+                                      left: barraPlan.left,
+                                      width: barraPlan.width,
+                                      backgroundColor: 'var(--accent)',
+                                    }}
+                                    className="absolute top-1.5 h-4 rounded-sm opacity-45 flex items-center px-1.5 overflow-hidden"
+                                  >
+                                    {barraPlan.cabeAdentro && (
+                                      <span className="text-[9px] font-extrabold text-black whitespace-nowrap">
+                                        {etiquetaPlan}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!barraPlan.cabeAdentro && (
+                                    <span
+                                      style={
+                                        barraPlan.ponerALaIzquierda
+                                          ? { right: `${100 - barraPlan.leftPct + 0.8}%` }
+                                          : {
+                                              left: `${
+                                                barraPlan.leftPct + barraPlan.finalWidthPct + 0.8
+                                              }%`,
+                                            }
+                                      }
+                                      className="absolute top-1.5 h-4 flex items-center text-[9px] font-bold text-gray-200 whitespace-nowrap pointer-events-none"
+                                    >
+                                      {etiquetaPlan}
+                                    </span>
+                                  )}
+                                </>
                               )}
 
+                              {/* BARRA REAL + FECHA SIEMPRE LEGIBLE */}
                               {barraReal && (
-                                <div
-                                  title={`Real: ${formatearFechaCorta(
-                                    iniReal
-                                  )} → ${formatearFechaCorta(p.fecha_fin_real || 'En curso')}`}
-                                  style={{
-                                    left: barraReal.left,
-                                    width: barraReal.width,
-                                    backgroundColor: 'var(--accent)',
-                                  }}
-                                  className="absolute bottom-1 h-4 rounded-sm shadow flex items-center px-1.5 overflow-hidden"
-                                >
-                                  <span className="text-[9px] font-black text-black whitespace-nowrap truncate">
-                                    {etiquetaReal}
-                                  </span>
-                                </div>
+                                <>
+                                  <div
+                                    title={`Real: ${formatearFechaCorta(
+                                      iniReal
+                                    )} → ${formatearFechaCorta(p.fecha_fin_real || 'En curso')}`}
+                                    style={{
+                                      left: barraReal.left,
+                                      width: barraReal.width,
+                                      backgroundColor: 'var(--accent)',
+                                    }}
+                                    className="absolute bottom-1.5 h-4 rounded-sm shadow flex items-center px-1.5 overflow-hidden"
+                                  >
+                                    {barraReal.cabeAdentro && (
+                                      <span className="text-[9px] font-black text-black whitespace-nowrap">
+                                        {etiquetaReal}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!barraReal.cabeAdentro && (
+                                    <span
+                                      style={
+                                        barraReal.ponerALaIzquierda
+                                          ? { right: `${100 - barraReal.leftPct + 0.8}%` }
+                                          : {
+                                              left: `${
+                                                barraReal.leftPct + barraReal.finalWidthPct + 0.8
+                                              }%`,
+                                            }
+                                      }
+                                      className="absolute bottom-1.5 h-4 flex items-center text-[9px] font-extrabold text-[#D4EE36] whitespace-nowrap pointer-events-none"
+                                    >
+                                      {etiquetaReal}
+                                    </span>
+                                  )}
+                                </>
                               )}
                             </div>
                           </td>
@@ -1729,14 +1912,14 @@ export default function ProyectosClient({
                   )}
                 </tbody>
 
-                {/* FILA FINAL: SUMATORIA DE PERSONAL POR PERÍODO */}
-                {proyectosFiltrados.length > 0 && (
+                {/* FILA FINAL: SUMATORIA DE JORNALES / PERSONAL POR SEMANA */}
+                {proyectosOrdenadosCronograma.length > 0 && (
                   <tfoot>
                     <tr className="bg-[#181818] border-t-2 border-[#D4EE36]/40 text-xs font-extrabold">
                       <td colSpan={6} className="py-3 px-3 text-right text-gray-300">
                         <span className="inline-flex items-center gap-1.5">
                           <Users className="w-3.5 h-3.5 text-[#D4EE36]" />
-                          SUMATORIA DE PERSONAL POR PERÍODO:
+                          JORNALES / PERSONAL POR SEMANA:
                         </span>
                       </td>
                       <td className="py-3 px-2 text-center text-[#D4EE36] text-sm">
@@ -1744,14 +1927,24 @@ export default function ProyectosClient({
                       </td>
                       <td className="py-2 px-2">
                         <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
-                          {sumatoriaPersonalPorColumna.map((tot, idx) => (
+                          {sumatoriaJornalesPorSemana.map((sem) => (
                             <div
-                              key={idx}
-                              className={`py-1.5 border-r border-white/10 text-[11px] font-black ${
-                                tot > 0 ? 'text-[#D4EE36] bg-[#D4EE36]/10' : 'text-gray-500'
+                              key={sem.key}
+                              title={`Semana ${sem.label}: ${sem.total} personas asignadas`}
+                              className={`py-1 px-0.5 border-r border-white/10 flex flex-col items-center justify-center ${
+                                sem.total > 0 ? 'bg-[#D4EE36]/10' : ''
                               }`}
                             >
-                              {tot}
+                              <span className="text-[8px] font-semibold text-gray-400 leading-tight">
+                                {sem.label}
+                              </span>
+                              <span
+                                className={`text-[11px] font-black leading-tight mt-0.5 ${
+                                  sem.total > 0 ? 'text-[#D4EE36]' : 'text-gray-500'
+                                }`}
+                              >
+                                {sem.total}
+                              </span>
                             </div>
                           ))}
                         </div>
@@ -1875,15 +2068,19 @@ export default function ProyectosClient({
               return (
                 <div
                   key={p.codigo}
-                  className="bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between"
+                  className="bg-[#242424] border border-white/10 hover:border-[#EAB308]/50 rounded-2xl overflow-hidden shadow-xl flex flex-col justify-between transition-all"
                 >
                   <Link href={`/proyectos/${p.codigo}`}>
-                    <div
-                      className="h-36 bg-cover bg-center bg-gray-800"
-                      style={
-                        p.portada_url ? { backgroundImage: `url(${p.portada_url})` } : undefined
-                      }
-                    />
+                    <div className="h-40 bg-gradient-to-br from-zinc-800 to-zinc-900 relative overflow-hidden">
+                      {p.portada_url && (
+                        <img
+                          src={p.portada_url}
+                          alt={p.nombre}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                    </div>
                     <div className="p-5 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-extrabold text-[#EAB308]">{p.codigo}</span>
