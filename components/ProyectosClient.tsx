@@ -119,6 +119,27 @@ function comprimirDataUrlBase64(dataUrl: string): Promise<string> {
   });
 }
 
+function obtenerRangoRealSiComenzo(p: any): { ini: string; fin: string; etiquetaFin: string } | null {
+  const hoyStr = new Date().toISOString().split('T')[0];
+  const iniCandidato = p.fecha_inicio_real || p.fecha_inicio;
+  if (!iniCandidato) return null;
+
+  // Si la fecha de inicio es posterior a hoy y no tiene fecha de inicio real pasada, todavía no empezó
+  if (iniCandidato > hoyStr && !p.fecha_inicio_real) {
+    return null;
+  }
+  if (p.fecha_inicio_real && p.fecha_inicio_real > hoyStr) {
+    return null;
+  }
+
+  const finCandidato = p.fecha_fin_real || hoyStr;
+  return {
+    ini: iniCandidato,
+    fin: finCandidato,
+    etiquetaFin: p.fecha_fin_real ? formatearFechaMini(p.fecha_fin_real) : 'Hoy',
+  };
+}
+
 function calcularPorcentajeAvanceReal(p: any, etapasEstudio: string[]): number {
   const etapaNorm = normalizarEtapaObra(p.etapa_actual || p.etapa, etapasEstudio);
   if (etapaNorm === 'Entrega Final' || p.estado === 'Finalizado' || p.fecha_fin_real) {
@@ -635,7 +656,6 @@ export default function ProyectosClient({
     etapasEstudio,
   ]);
 
-  // Obras ordenadas cronológicamente por fecha de inicio para el Cronograma
   const proyectosOrdenadosCronograma = useMemo(() => {
     return [...proyectosFiltrados].sort((a, b) => {
       const fA = String(a.fecha_inicio || a.fecha_inicio_real || '9999-12-31');
@@ -659,7 +679,6 @@ export default function ProyectosClient({
     (filtroResponsable !== 'Todos' ? 1 : 0) +
     (filtroPeriodoMovil !== 'Todos' ? 1 : 0);
 
-  // Rango del calendario + franjas semanales para contabilizar jornales/personal por semana
   const rangoCronograma = useMemo(() => {
     const hoy = new Date();
     const columnas: { key: string; label: string; startMs: number; endMs: number }[] = [];
@@ -761,11 +780,9 @@ export default function ProyectosClient({
     const totalStart = columnas[0]?.startMs || Date.now();
     const totalEnd = columnas[columnas.length - 1]?.endMs || Date.now() + 86400000 * 180;
 
-    // Generar bloques semanales (Lunes a Domingo) para contabilizar los jornales por semana
     const semanas: { key: string; label: string; startMs: number; endMs: number }[] = [];
     const cursorSem = new Date(totalStart);
     cursorSem.setHours(0, 0, 0, 0);
-    // Ajustar al lunes de esa semana
     const diaSem = (cursorSem.getDay() + 6) % 7;
     cursorSem.setDate(cursorSem.getDate() - diaSem);
 
@@ -794,8 +811,9 @@ export default function ProyectosClient({
     return { columnas, semanas, totalStart, totalEnd };
   }, [proyectosOrdenadosCronograma, zoomCrono, offsetCrono]);
 
-  // Sumatoria de personal / jornales contabilizados por semana
   const sumatoriaJornalesPorSemana = useMemo(() => {
+    const hoyStr = new Date().toISOString().split('T')[0];
+
     return rangoCronograma.semanas.map((sem) => {
       let total = 0;
       for (const p of proyectosOrdenadosCronograma) {
@@ -803,13 +821,15 @@ export default function ProyectosClient({
         if (cant <= 0) continue;
 
         const iniStr = p.fecha_inicio_real || p.fecha_inicio;
-        const finStr =
-          p.fecha_fin_real ||
-          p.fecha_fin_plan ||
-          p.entrega_estimada ||
-          new Date().toISOString().split('T')[0];
-
         if (!iniStr) continue;
+
+        // Si ya comenzó, usa fecha_fin_real o fecha_fin_plan (o hoy si no tiene fin planificado);
+        // Si todavía no empezó, usa su rango planificado (fecha_inicio -> fecha_fin_plan)
+        const yaComenzo = iniStr <= hoyStr;
+        const finStr = yaComenzo
+          ? p.fecha_fin_real || p.fecha_fin_plan || p.entrega_estimada || hoyStr
+          : p.fecha_fin_plan || p.entrega_estimada || iniStr;
+
         const s = new Date(iniStr + 'T00:00:00').getTime();
         const e = new Date(finStr + 'T23:59:59').getTime();
 
@@ -845,7 +865,6 @@ export default function ProyectosClient({
     const widthPct = Math.max(2, ((eClamp - sClamp) / span) * 100);
     const finalWidthPct = Math.min(100 - leftPct, widthPct);
 
-    // Si la barra es angosta (< 15% del ancho), mostrar la fecha por fuera a la derecha (o izquierda si está al final)
     const cabeAdentro = finalWidthPct >= 15;
     const ponerALaIzquierda = !cabeAdentro && leftPct > 72;
 
@@ -866,7 +885,7 @@ export default function ProyectosClient({
     const encabezadosMeses = rangoCronograma.columnas
       .map(
         (c) =>
-          `<th style="border:1px solid #d1d5db;padding:5px 3px;font-size:10px;text-align:center;background:#f3f4f6;">${c.label}</th>`
+          `<th style="border:1px solid #d1d5db;padding:5px 3px;font-size:10px;text-align:center;background:#f3f4f6;color:#000000;">${c.label}</th>`
       )
       .join('');
 
@@ -875,21 +894,17 @@ export default function ProyectosClient({
         const pct = calcularPorcentajeAvanceReal(p, etapasEstudio);
         const pers = Number(personalPorProyecto[p.codigo] || 0);
         const finPlan = p.fecha_fin_plan || p.entrega_estimada || '';
-        const finReal =
-          p.fecha_fin_real || (p.fecha_inicio_real ? new Date().toISOString().split('T')[0] : '');
+        const rangoReal = obtenerRangoRealSiComenzo(p);
 
         const posPlan = calcularPosicionBarra(p.fecha_inicio, finPlan);
-        const posReal = calcularPosicionBarra(p.fecha_inicio_real || p.fecha_inicio, finReal);
+        const posReal = rangoReal ? calcularPosicionBarra(rangoReal.ini, rangoReal.fin) : null;
 
         const textoPlan = p.fecha_inicio
           ? `${formatearFechaMini(p.fecha_inicio)} → ${formatearFechaMini(finPlan)}`
           : '';
-        const textoReal =
-          p.fecha_inicio_real || p.fecha_inicio
-            ? `${formatearFechaMini(p.fecha_inicio_real || p.fecha_inicio)} → ${
-                p.fecha_fin_real ? formatearFechaMini(p.fecha_fin_real) : 'Hoy'
-              }`
-            : '';
+        const textoReal = rangoReal
+          ? `${formatearFechaMini(rangoReal.ini)} → ${rangoReal.etiquetaFin}`
+          : '';
 
         const renderBarraPdf = (
           pos: ReturnType<typeof calcularPosicionBarra>,
@@ -907,24 +922,24 @@ export default function ProyectosClient({
             : `left:${pos.leftPct + pos.finalWidthPct + 0.8}%;`;
           return `
             <div style="position:absolute;${topOrBottom};left:${pos.left};width:${pos.width};height:14px;background:${bg};border-radius:3px;"></div>
-            <div style="position:absolute;${topOrBottom};${estiloTexto}height:14px;line-height:14px;font-size:8px;color:#111827;font-weight:800;white-space:nowrap;">${texto}</div>
+            <div style="position:absolute;${topOrBottom};${estiloTexto}height:14px;line-height:14px;font-size:8px;color:#000000;font-weight:800;white-space:nowrap;">${texto}</div>
           `;
         };
 
         return `
           <tr>
-            <td style="border:1px solid #d1d5db;padding:7px 8px;font-size:11px;font-weight:700;">
+            <td style="border:1px solid #d1d5db;padding:7px 8px;font-size:11px;font-weight:700;color:#000000;">
               ${p.nombre}<br/>
-              <span style="font-size:9px;color:#6b7280;font-weight:400;">${p.codigo}</span>
+              <span style="font-size:9px;color:#4b5563;font-weight:400;">${p.codigo}</span>
             </td>
-            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:800;text-align:center;">
+            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:800;text-align:center;color:#000000;">
               ${pct}%
             </td>
-            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:700;text-align:center;">
+            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:700;text-align:center;color:#000000;">
               ${pers}
             </td>
             <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:6px;position:relative;height:44px;background:#fafafa;">
-              ${renderBarraPdf(posPlan, textoPlan, 'top:5px', '#9ca3af', '#ffffff')}
+              ${renderBarraPdf(posPlan, textoPlan, 'top:5px', '#d1d5db', '#000000')}
               ${renderBarraPdf(posReal, textoReal, 'bottom:5px', '#84cc16', '#000000')}
             </td>
           </tr>
@@ -936,8 +951,8 @@ export default function ProyectosClient({
       .map(
         (s) =>
           `<div style="flex:1;border-right:1px solid #d1d5db;padding:3px 1px;text-align:center;font-size:8px;">
-            <div style="color:#6b7280;">${s.label}</div>
-            <div style="font-weight:800;font-size:10px;color:#111;">${s.total}</div>
+            <div style="color:#000000;font-weight:700;">${s.label}</div>
+            <div style="font-weight:800;font-size:10px;color:#000000;">${s.total}</div>
           </div>`
       )
       .join('');
@@ -948,27 +963,27 @@ export default function ProyectosClient({
           <title>Cronograma de Obras · MB Arquitectura SA</title>
           <style>
             @page { size: landscape; margin: 12mm; }
-            body { font-family: Arial, sans-serif; color: #111827; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { font-family: Arial, sans-serif; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             table { width: 100%; border-collapse: collapse; margin-top: 12px; }
           </style>
         </head>
         <body>
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #111;padding-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;">
             <div>
-              <h2 style="margin:0;font-size:18px;">Cronograma de Obras · Planificado vs. Ejecución Real</h2>
-              <p style="margin:2px 0 0;font-size:11px;color:#4b5563;">MB Arquitectura SA · Ordenado por fecha de inicio · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
+              <h2 style="margin:0;font-size:18px;color:#000;">Cronograma de Obras · Planificado vs. Ejecución Real</h2>
+              <p style="margin:2px 0 0;font-size:11px;color:#111827;">MB Arquitectura SA · Ordenado por fecha de inicio · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
             </div>
-            <div style="font-size:11px;">
-              <span style="display:inline-block;width:12px;height:10px;background:#9ca3af;margin-right:4px;"></span> Planificado &nbsp;&nbsp;
+            <div style="font-size:11px;color:#000;font-weight:700;">
+              <span style="display:inline-block;width:12px;height:10px;background:#d1d5db;border:1px solid #9ca3af;margin-right:4px;"></span> Planificado &nbsp;&nbsp;
               <span style="display:inline-block;width:12px;height:10px;background:#84cc16;margin-right:4px;"></span> Ejecución Real
             </div>
           </div>
           <table>
             <thead>
               <tr>
-                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:left;background:#f3f4f6;width:190px;">PROYECTO</th>
-                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;width:65px;">% AVANCE</th>
-                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;width:65px;">PERSONAL</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:left;background:#f3f4f6;color:#000;width:190px;">PROYECTO</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:65px;">% AVANCE</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:65px;">PERSONAL</th>
                 ${encabezadosMeses}
               </tr>
             </thead>
@@ -977,8 +992,8 @@ export default function ProyectosClient({
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="2" style="border:1px solid #d1d5db;padding:6px 8px;font-size:10px;font-weight:800;background:#fef9c3;">JORNALES / PERSONAL POR SEMANA</td>
-                <td style="border:1px solid #d1d5db;padding:6px;font-size:11px;font-weight:800;text-align:center;background:#fef9c3;">${totalPersonalGeneral}</td>
+                <td colspan="2" style="border:1px solid #d1d5db;padding:6px 8px;font-size:10px;font-weight:800;background:#fef9c3;color:#000000;">JORNALES / PERSONAL POR SEMANA</td>
+                <td style="border:1px solid #d1d5db;padding:6px;font-size:11px;font-weight:800;text-align:center;background:#fef9c3;color:#000000;">${totalPersonalGeneral}</td>
                 <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:0;background:#fef9c3;">
                   <div style="display:flex;width:100%;">${celdasSemanalesPdf}</div>
                 </td>
@@ -1584,7 +1599,7 @@ export default function ProyectosClient({
           </div>
         )}
 
-        {/* VISTA 2: CRONOGRAMA COMPARATIVO (ORDENADO POR FECHA DE INICIO, FECHAS LEGIBLES Y JORNALES POR SEMANA) */}
+        {/* VISTA 2: CRONOGRAMA COMPARATIVO */}
         {vista === 'cronograma' && (
           <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
             <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
@@ -1718,21 +1733,18 @@ export default function ProyectosClient({
                       const cantPersonal = Number(personalPorProyecto[p.codigo] || 0);
 
                       const finPlan = p.fecha_fin_plan || p.entrega_estimada || '';
-                      const iniReal = p.fecha_inicio_real || p.fecha_inicio;
-                      const finReal =
-                        p.fecha_fin_real ||
-                        (p.fecha_inicio_real ? new Date().toISOString().split('T')[0] : '');
+                      const rangoReal = obtenerRangoRealSiComenzo(p);
 
                       const barraPlan = calcularPosicionBarra(p.fecha_inicio, finPlan);
-                      const barraReal = calcularPosicionBarra(iniReal, finReal);
+                      const barraReal = rangoReal
+                        ? calcularPosicionBarra(rangoReal.ini, rangoReal.fin)
+                        : null;
 
                       const etiquetaPlan = p.fecha_inicio
                         ? `${formatearFechaMini(p.fecha_inicio)} → ${formatearFechaMini(finPlan)}`
                         : '';
-                      const etiquetaReal = iniReal
-                        ? `${formatearFechaMini(iniReal)} → ${
-                            p.fecha_fin_real ? formatearFechaMini(p.fecha_fin_real) : 'Hoy'
-                          }`
+                      const etiquetaReal = rangoReal
+                        ? `${formatearFechaMini(rangoReal.ini)} → ${rangoReal.etiquetaFin}`
                         : '';
 
                       return (
@@ -1866,12 +1878,12 @@ export default function ProyectosClient({
                                 </>
                               )}
 
-                              {/* BARRA REAL + FECHA SIEMPRE LEGIBLE */}
-                              {barraReal && (
+                              {/* BARRA REAL (SOLO SI EL PROYECTO YA COMENZÓ AL DÍA DE HOY) */}
+                              {barraReal && rangoReal && (
                                 <>
                                   <div
                                     title={`Real: ${formatearFechaCorta(
-                                      iniReal
+                                      rangoReal.ini
                                     )} → ${formatearFechaCorta(p.fecha_fin_real || 'En curso')}`}
                                     style={{
                                       left: barraReal.left,
