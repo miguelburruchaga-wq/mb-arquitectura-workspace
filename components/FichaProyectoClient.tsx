@@ -133,9 +133,21 @@ export default function FichaProyectoClient({
   const router = useRouter();
   const [montado, setMontado] = useState(false);
 
+  const filtrarPorEsteProyecto = (lista: any[], codProy: string) => {
+    const codNorm = String(codProy || '').trim().toUpperCase();
+    if (!codNorm) return lista;
+    return lista.filter(
+      (item) => String(item.proyecto_codigo || '').trim().toUpperCase() === codNorm
+    );
+  };
+
   const [datosProyectoLocal, setDatosProyectoLocal] = useState<any>(proyecto);
-  const [movimientosLocales, setMovimientosLocales] = useState<any[]>(movimientos);
-  const [comprasLocales, setComprasLocales] = useState<any[]>(compras);
+  const [movimientosLocales, setMovimientosLocales] = useState<any[]>(() =>
+    filtrarPorEsteProyecto(movimientos, proyecto.codigo)
+  );
+  const [comprasLocales, setComprasLocales] = useState<any[]>(() =>
+    filtrarPorEsteProyecto(compras, proyecto.codigo)
+  );
 
   const etapaNormalizadaInit = normalizarEtapaProyecto(
     proyecto.etapa_actual || proyecto.etapa
@@ -299,12 +311,12 @@ export default function FichaProyectoClient({
   }, [proyecto]);
 
   useEffect(() => {
-    setMovimientosLocales(movimientos);
-  }, [movimientos]);
+    setMovimientosLocales(filtrarPorEsteProyecto(movimientos, proyecto.codigo));
+  }, [movimientos, proyecto.codigo]);
 
   useEffect(() => {
-    setComprasLocales(compras);
-  }, [compras]);
+    setComprasLocales(filtrarPorEsteProyecto(compras, proyecto.codigo));
+  }, [compras, proyecto.codigo]);
 
   useEffect(() => {
     if (Array.isArray(proyecto.comentarios)) {
