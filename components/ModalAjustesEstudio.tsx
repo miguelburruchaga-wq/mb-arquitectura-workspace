@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   Palette,
   KeyRound,
+  RotateCcw,
 } from 'lucide-react';
 
 const MONEDAS_DISPONIBLES = [
@@ -35,7 +36,7 @@ const MONEDAS_DISPONIBLES = [
   { codigo: 'BRL', nombre: 'Real brasileño' },
 ];
 
-const ETAPAS_DEFAULT = [
+export const ETAPAS_PROYECTO_REALES = [
   'Relevamiento y Concepto',
   'Anteproyecto y Diseño',
   'Presupuesto',
@@ -45,7 +46,7 @@ const ETAPAS_DEFAULT = [
   'Entrega Final',
 ];
 
-const TIPOLOGIAS_DEFAULT = [
+export const TIPOLOGIAS_PROYECTO_DEFAULT = [
   'Vivienda Unifamiliar',
   'Diseño de Interiores e Interiorismo',
   'Paisajismo y Diseño de Exteriores',
@@ -221,9 +222,9 @@ export default function ModalAjustesEstudio({
   const [pais, setPais] = useState('Argentina');
   const [monedasActivas, setMonedasActivas] = useState<string[]>(['USD', 'ARS']);
   const [monedaPrincipal, setMonedaPrincipal] = useState('ARS');
-  const [etapas, setEtapas] = useState<string[]>(ETAPAS_DEFAULT);
+  const [etapas, setEtapas] = useState<string[]>(ETAPAS_PROYECTO_REALES);
   const [nuevaEtapa, setNuevaEtapa] = useState('');
-  const [tipologias, setTipologias] = useState<string[]>(TIPOLOGIAS_DEFAULT);
+  const [tipologias, setTipologias] = useState<string[]>(TIPOLOGIAS_PROYECTO_DEFAULT);
   const [nuevaTipologia, setNuevaTipologia] = useState('');
   const [descargando, setDescargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -261,8 +262,28 @@ export default function ModalAjustesEstudio({
         if (parsed.pais) setPais(parsed.pais);
         if (Array.isArray(parsed.monedasActivas)) setMonedasActivas(parsed.monedasActivas);
         if (parsed.monedaPrincipal) setMonedaPrincipal(parsed.monedaPrincipal);
-        if (Array.isArray(parsed.etapas)) setEtapas(parsed.etapas);
-        if (Array.isArray(parsed.tipologias)) setTipologias(parsed.tipologias);
+
+        // Si tenía guardadas las etapas viejas ("Presupuesto y Compras" / "Entrega y Post-Obra"), actualizar a las 7 reales
+        if (Array.isArray(parsed.etapas) && parsed.etapas.length > 0) {
+          const tieneViejas = parsed.etapas.some(
+            (e: string) => e === 'Presupuesto y Compras' || e === 'Entrega y Post-Obra'
+          );
+          if (tieneViejas) {
+            setEtapas(ETAPAS_PROYECTO_REALES);
+            localStorage.setItem(
+              'mb_ajustes_estudio',
+              JSON.stringify({ ...parsed, etapas: ETAPAS_PROYECTO_REALES })
+            );
+          } else {
+            setEtapas(parsed.etapas);
+          }
+        } else {
+          setEtapas(ETAPAS_PROYECTO_REALES);
+        }
+
+        if (Array.isArray(parsed.tipologias) && parsed.tipologias.length > 0) {
+          setTipologias(parsed.tipologias);
+        }
         if (parsed.cuitEstudio) setCuitEstudio(parsed.cuitEstudio);
         if (parsed.cbuEstudio !== undefined) setCbuEstudio(parsed.cbuEstudio);
         if (parsed.aliasEstudio !== undefined) setAliasEstudio(parsed.aliasEstudio);
@@ -281,6 +302,23 @@ export default function ModalAjustesEstudio({
     setTimeout(() => setToast(null), 3000);
   };
 
+  const sincronizarLocalStorage = (nuevasEtapas: string[], nuevasTipologias: string[]) => {
+    try {
+      const actual = JSON.parse(localStorage.getItem('mb_ajustes_estudio') || '{}');
+      localStorage.setItem(
+        'mb_ajustes_estudio',
+        JSON.stringify({
+          ...actual,
+          etapas: nuevasEtapas,
+          tipologias: nuevasTipologias,
+        })
+      );
+      window.dispatchEvent(new Event('mb_ajustes_actualizados'));
+    } catch {
+      // Silencioso
+    }
+  };
+
   const agregarMoneda = (codigo: string) => {
     if (!monedasActivas.includes(codigo)) {
       setMonedasActivas([...monedasActivas, codigo]);
@@ -297,8 +335,24 @@ export default function ModalAjustesEstudio({
   const agregarEtapa = () => {
     const val = nuevaEtapa.trim();
     if (!val || etapas.includes(val)) return;
-    setEtapas([...etapas, val]);
+    const actualizadas = [...etapas, val];
+    setEtapas(actualizadas);
     setNuevaEtapa('');
+    sincronizarLocalStorage(actualizadas, tipologias);
+    mostrarToast(`Etapa "${val}" agregada`);
+  };
+
+  const eliminarEtapa = (et: string) => {
+    if (etapas.length <= 1) return;
+    const actualizadas = etapas.filter((item) => item !== et);
+    setEtapas(actualizadas);
+    sincronizarLocalStorage(actualizadas, tipologias);
+  };
+
+  const restablecerEtapasReales = () => {
+    setEtapas(ETAPAS_PROYECTO_REALES);
+    sincronizarLocalStorage(ETAPAS_PROYECTO_REALES, tipologias);
+    mostrarToast('Etapas reales de Proyectos restablecidas');
   };
 
   const agregarTipologia = () => {
@@ -307,16 +361,15 @@ export default function ModalAjustesEstudio({
     const actualizadas = [...tipologias, val];
     setTipologias(actualizadas);
     setNuevaTipologia('');
-    try {
-      const actual = JSON.parse(localStorage.getItem('mb_ajustes_estudio') || '{}');
-      localStorage.setItem(
-        'mb_ajustes_estudio',
-        JSON.stringify({ ...actual, tipologias: actualizadas })
-      );
-    } catch {
-      // Silencioso
-    }
+    sincronizarLocalStorage(etapas, actualizadas);
     mostrarToast(`Tipología "${val}" agregada`);
+  };
+
+  const eliminarTipologia = (tip: string) => {
+    if (tipologias.length <= 1) return;
+    const actualizadas = tipologias.filter((x) => x !== tip);
+    setTipologias(actualizadas);
+    sincronizarLocalStorage(etapas, actualizadas);
   };
 
   const descargarRespaldo = async () => {
@@ -752,7 +805,17 @@ export default function ModalAjustesEstudio({
             </h3>
 
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
-              <div className="text-xs font-bold text-white">{t.etapasTitulo}</div>
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <span className="text-xs font-bold text-white">{t.etapasTitulo}</span>
+                <button
+                  type="button"
+                  onClick={restablecerEtapasReales}
+                  className="text-[11px] font-bold text-gray-400 hover:text-[#EAB308] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Restablecer etapas originales (7)
+                </button>
+              </div>
+
               <div className="flex flex-wrap gap-2">
                 {etapas.map((et, idx) => (
                   <div
@@ -763,13 +826,15 @@ export default function ModalAjustesEstudio({
                       {String(idx + 1).padStart(2, '0')}.
                     </span>
                     <span className="text-white font-semibold">{et}</span>
-                    <button
-                      type="button"
-                      onClick={() => setEtapas(etapas.filter((item) => item !== et))}
-                      className="text-gray-500 hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {etapas.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => eliminarEtapa(et)}
+                        className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -810,13 +875,15 @@ export default function ModalAjustesEstudio({
                     className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-1.5 text-xs text-gray-200 inline-flex items-center gap-2"
                   >
                     {tip}
-                    <button
-                      type="button"
-                      onClick={() => setTipologias(tipologias.filter((x) => x !== tip))}
-                      className="text-gray-500 hover:text-rose-400 cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
+                    {tipologias.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => eliminarTipologia(tip)}
+                        className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
