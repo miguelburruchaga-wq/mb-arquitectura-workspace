@@ -23,6 +23,8 @@ import {
   Eye,
   Link2,
   Receipt,
+  Truck,
+  ShieldCheck,
 } from 'lucide-react';
 
 function numATextoArg(n: number): string {
@@ -41,6 +43,38 @@ const CONDICIONES_IVA = [
 ];
 
 const ESTADOS_OC = ['Pendiente', 'Aprobada', 'Convertida en Compra', 'Cancelada'];
+
+const FORMAS_PAGO_OPCIONES = [
+  'Contado / Transferencia inmediata',
+  'Transferencia 7 días',
+  'Transferencia 15 días',
+  'Cuenta Corriente 30 días',
+  'Cuenta Corriente 60 días',
+  '50% Anticipo / 50% contra entrega',
+  'Cheque / E-Cheq 30-60 días',
+  'Otra condición acordada',
+];
+
+const MODALIDADES_FLETE_OPCIONES = [
+  'Incluido en el precio (Bonificado)',
+  'A cargo de MB Arquitectura SA',
+  'Retira MB Arquitectura en depósito',
+  'A cotizar / Según remito',
+];
+
+const VALIDEZ_OFERTA_OPCIONES = [
+  '48 horas',
+  '7 días corridos',
+  '15 días corridos',
+  '30 días corridos',
+  'Precio cerrado / Acopio',
+];
+
+const NIVELES_AUTORIZACION_MONTO = [
+  'Dirección de Obra / Jefe de Obra (hasta USD 2.500)',
+  'Administración y Compras (hasta USD 10.000)',
+  'Titular / Dirección General — Alejandro Fego (Sin límite de monto)',
+];
 
 export default function ModalOrdenCompra({
   abierto,
@@ -66,8 +100,20 @@ export default function ModalOrdenCompra({
   const [visorPrevio, setVisorPrevio] = useState(false);
 
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
+  const [listaEquipo, setListaEquipo] = useState<any[]>([]);
+
   const [dropAbierto, setDropAbierto] = useState<
-    null | 'proyecto' | 'proveedor' | 'iva' | 'moneda' | 'estado'
+    | null
+    | 'proyecto'
+    | 'proveedor'
+    | 'iva'
+    | 'estado'
+    | 'forma_pago'
+    | 'flete'
+    | 'validez'
+    | 'solicita'
+    | 'autoriza_nivel'
+    | 'autoriza_persona'
   >(null);
   const refForm = useRef<HTMLFormElement>(null);
 
@@ -79,8 +125,19 @@ export default function ModalOrdenCompra({
   const [moneda, setMoneda] = useState<'ARS' | 'USD'>('ARS');
   const [estadoOc, setEstadoOc] = useState('Pendiente');
   const [nroPresupuestoRef, setNroPresupuestoRef] = useState('');
-  const [condicionesPago, setCondicionesPago] = useState('');
+
+  // Condiciones comerciales
+  const [formaPago, setFormaPago] = useState('Contado / Transferencia inmediata');
   const [lugarEntrega, setLugarEntrega] = useState('');
+  const [modalidadFlete, setModalidadFlete] = useState('Incluido en el precio (Bonificado)');
+  const [costoFlete, setCostoFlete] = useState<number>(0);
+  const [validezOferta, setValidezOferta] = useState('15 días corridos');
+  const [observacionesComerciales, setObservacionesComerciales] = useState('');
+
+  // Firmas de aprobación internas
+  const [solicitadoPor, setSolicitadoPor] = useState('');
+  const [nivelAutorizacion, setNivelAutorizacion] = useState(NIVELES_AUTORIZACION_MONTO[2]);
+  const [autorizadoPor, setAutorizadoPor] = useState('');
 
   // Datos fiscales y de contacto completos del proveedor
   const [razonSocial, setRazonSocial] = useState('');
@@ -129,6 +186,21 @@ export default function ModalOrdenCompra({
     return () => document.removeEventListener('mousedown', handleClickAfuera);
   }, []);
 
+  // Filtrar personal administrativo (y titular/dirección) del equipo para "Autoriza la Compra"
+  const equipoAdministrativo = useMemo(() => {
+    const filtrados = listaEquipo.filter((eq) => {
+      const rol = String(eq.rol || '').toLowerCase();
+      return (
+        rol.includes('admin') ||
+        rol.includes('titular') ||
+        rol.includes('direc') ||
+        rol.includes('compra') ||
+        rol.includes('geren')
+      );
+    });
+    return filtrados.length > 0 ? filtrados : listaEquipo;
+  }, [listaEquipo]);
+
   const generarSiguienteCodigoOc = () => {
     const anio = new Date().getFullYear();
     const nums = ordenesExistentes
@@ -155,28 +227,50 @@ export default function ModalOrdenCompra({
     setInfoLectura(null);
     setDropAbierto(null);
 
-    supabase
-      .from('proveedores')
-      .select('*')
-      .order('nombre', { ascending: true })
-      .then(({ data }) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setListaProveedores(data);
+    Promise.all([
+      supabase.from('proveedores').select('*').order('nombre', { ascending: true }),
+      supabase.from('equipo').select('id, nombre, rol').order('nombre', { ascending: true }),
+    ]).then(([resProv, resEq]) => {
+      if (Array.isArray(resProv.data) && resProv.data.length > 0) {
+        setListaProveedores(resProv.data);
+      }
+      if (Array.isArray(resEq.data) && resEq.data.length > 0) {
+        setListaEquipo(resEq.data);
+        if (!ocEditando) {
+          setSolicitadoPor((prev) => prev || resEq.data[0]?.nombre || 'Alejandro Fego');
+          const adminDefault = resEq.data.find((eq: any) => {
+            const r = String(eq.rol || '').toLowerCase();
+            return r.includes('admin') || r.includes('titular');
+          });
+          setAutorizadoPor((prev) => prev || adminDefault?.nombre || 'Alejandro Fego');
         }
-      });
+      }
+    });
 
     if (ocEditando) {
       const det = ocEditando.detalle_oc || {};
       const provDet = det.proveedor_datos || {};
       const impDet = det.impuestos || {};
+      const condDet = det.condiciones_comerciales || {};
+      const firmasDet = det.firmas_aprobacion || {};
+
       setNroOc(ocEditando.nro_orden || generarSiguienteCodigoOc());
       setFecha(ocEditando.fecha || hoy);
       setProyectoCodigo(ocEditando.proyecto_codigo || '');
       setMoneda(String(ocEditando.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD' : 'ARS');
       setEstadoOc(ocEditando.estado || 'Pendiente');
       setNroPresupuestoRef(det.nro_presupuesto || '');
-      setCondicionesPago(det.condiciones_pago || ocEditando.notas || '');
-      setLugarEntrega(det.lugar_entrega || '');
+
+      setFormaPago(condDet.forma_pago || det.condiciones_pago || 'Contado / Transferencia inmediata');
+      setLugarEntrega(condDet.lugar_entrega || det.lugar_entrega || '');
+      setModalidadFlete(condDet.modalidad_flete || 'Incluido en el precio (Bonificado)');
+      setCostoFlete(Number(condDet.costo_flete || 0));
+      setValidezOferta(condDet.validez_oferta || '15 días corridos');
+      setObservacionesComerciales(condDet.observaciones || '');
+
+      setSolicitadoPor(firmasDet.solicitado_por || 'Alejandro Fego');
+      setNivelAutorizacion(firmasDet.nivel_autorizacion || NIVELES_AUTORIZACION_MONTO[2]);
+      setAutorizadoPor(firmasDet.autorizado_por || 'Alejandro Fego');
 
       setRazonSocial(provDet.razon_social || ocEditando.proveedor || '');
       setCuit(provDet.cuit || ocEditando.cuit || '');
@@ -211,14 +305,24 @@ export default function ModalOrdenCompra({
       setArchivoUrl(ocEditando.archivo_url || '');
       setArchivoNombre(det.archivo_nombre || '');
     } else {
+      const proyDefault = proyectos[0];
       setNroOc(generarSiguienteCodigoOc());
       setFecha(hoy);
-      setProyectoCodigo(proyectos[0]?.codigo || '');
+      setProyectoCodigo(proyDefault?.codigo || '');
       setMoneda('ARS');
       setEstadoOc('Pendiente');
       setNroPresupuestoRef('');
-      setCondicionesPago('');
-      setLugarEntrega('');
+
+      setFormaPago('Contado / Transferencia inmediata');
+      setLugarEntrega(proyDefault?.ubicacion || '');
+      setModalidadFlete('Incluido en el precio (Bonificado)');
+      setCostoFlete(0);
+      setValidezOferta('15 días corridos');
+      setObservacionesComerciales('');
+
+      setSolicitadoPor('Alejandro Fego');
+      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[2]);
+      setAutorizadoPor('');
 
       setRazonSocial('');
       setCuit('');
@@ -281,8 +385,22 @@ export default function ModalOrdenCompra({
   }, [impuestos]);
 
   const totalOrdenCompra = useMemo(() => {
-    return Math.round((subtotalNetoItems + totalImpuestos) * 100) / 100;
-  }, [subtotalNetoItems, totalImpuestos]);
+    return (
+      Math.round((subtotalNetoItems + Number(costoFlete || 0) + totalImpuestos) * 100) / 100
+    );
+  }, [subtotalNetoItems, costoFlete, totalImpuestos]);
+
+  useEffect(() => {
+    if (ocEditando) return;
+    const equivUsd = moneda === 'USD' ? totalOrdenCompra : totalOrdenCompra / 1450;
+    if (equivUsd <= 2500) {
+      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[0]);
+    } else if (equivUsd <= 10000) {
+      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[1]);
+    } else {
+      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[2]);
+    }
+  }, [totalOrdenCompra, moneda, ocEditando]);
 
   if (!abierto || !montado) return null;
 
@@ -355,8 +473,8 @@ export default function ModalOrdenCompra({
         setMoneda(resultado.monedaDetectada);
       }
 
-      if (resultado.condicionesPago && !condicionesPago) {
-        setCondicionesPago(resultado.condicionesPago);
+      if (resultado.condicionesPago) {
+        setObservacionesComerciales(resultado.condicionesPago);
       }
 
       if (resultado.cuitDetectado) {
@@ -448,17 +566,18 @@ export default function ModalOrdenCompra({
       .join('');
 
     const filasImpuestosHtml = [
-      { label: 'Subtotal Neto', val: subtotalNetoItems, siempre: true },
+      { label: 'Subtotal Neto Materiales', val: subtotalNetoItems, siempre: true },
+      { label: 'Flete / Envío', val: Number(costoFlete || 0), siempre: false },
       { label: 'I.V.A. 21 %', val: impuestos.iva21, siempre: false },
       { label: 'I.V.A. 10,5 %', val: impuestos.iva105, siempre: false },
       { label: 'Percepciones IIBB', val: impuestos.iibb, siempre: false },
-      { label: 'Retenciones / Otros Impuestos', val: impuestos.retenciones, siempre: false },
-      { label: 'Otros Conceptos Impositivos', val: impuestos.otrosImpuestos, siempre: false },
+      { label: 'Retenciones / Perc. IVA', val: impuestos.retenciones, siempre: false },
+      { label: 'Otros Impuestos', val: impuestos.otrosImpuestos, siempre: false },
     ]
       .filter((f) => f.siempre || Number(f.val || 0) > 0)
       .map(
         (f) => `
-        <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:10px;">
+        <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:9.5px;">
           <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${f.label}</span>
           <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${moneda} $ ${numATextoArg(
           Number(f.val || 0)
@@ -468,20 +587,13 @@ export default function ModalOrdenCompra({
       )
       .join('');
 
-    // Isotipo vectorial exacto de MB Arquitectura SA (gris #4A4A48 y amarillo #E5D100)
     const logoMbSvg = `
       <svg width="78" height="62" viewBox="0 0 220 175" xmlns="http://www.w3.org/2000/svg" style="display:block;flex-shrink:0;">
-        <!-- Barra izquierda amarilla de la M -->
         <rect x="6" y="6" width="13" height="114" fill="#E5D100" />
-        <!-- Cuerpo gris grafito de la M -->
         <polygon points="19,6 27,6 63,96 99,6 113,6 113,120 100,120 100,32 67,114 58,114 25,32 25,120 19,120" fill="#4A4A48" />
-        <!-- Barra izquierda amarilla de la B -->
         <rect x="125" y="6" width="13" height="114" fill="#E5D100" />
-        <!-- Cuerpo gris grafito de la B -->
         <path d="M138,6 H176 C198,6 210,18 210,36 C210,50 202,58 190,62 C205,66 214,76 214,91 C214,110 200,120 177,120 H138 V108 H176 C192,108 200,101 200,90 C200,78 191,71 174,71 H138 V59 H173 C189,59 197,52 197,38 C197,25 189,18 174,18 H138 Z" fill="#4A4A48" />
-        <!-- Texto inferior ARQUITECTURA S.A. -->
         <text x="110" y="146" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21.5" font-weight="300" letter-spacing="1.2" fill="#4A4A48">ARQUITECTURA S.A.</text>
-        <!-- Subtítulo Diseño y Construcción -->
         <text x="110" y="167" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="600" fill="#4A4A48">Diseño y Construcción</text>
       </svg>
     `;
@@ -497,7 +609,6 @@ export default function ModalOrdenCompra({
           </style>
         </head>
         <body>
-          <!-- ENCABEZADO CON LOGO OFICIAL MB ARQUITECTURA Y DETALLES EN AMARILLO -->
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #E5D100;padding-bottom:8px;">
             <div style="display:flex;align-items:center;gap:14px;">
               ${logoMbSvg}
@@ -527,7 +638,6 @@ export default function ModalOrdenCompra({
             </div>
           </div>
 
-          <!-- DATOS DEL PROVEEDOR -->
           <div style="margin-top:8px;border:1px solid #d1d5db;border-left:4px solid #E5D100;border-radius:6px;padding:7px 10px;background:#f9fafb;">
             <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#4A4A48;margin-bottom:4px;letter-spacing:0.5px;">Datos del Proveedor</div>
             <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:2.5px 14px;font-size:9px;">
@@ -540,7 +650,6 @@ export default function ModalOrdenCompra({
             </div>
           </div>
 
-          <!-- TABLA COMPACTA DE MATERIALES (ENCABEZADO GRIS DEL LOGO + LETRAS BLANCAS) -->
           <table>
             <thead>
               <tr style="background:#4A4A48;color:#ffffff;font-size:8.5px;border-bottom:2px solid #E5D100;">
@@ -557,22 +666,25 @@ export default function ModalOrdenCompra({
             </tbody>
           </table>
 
-          <!-- BLOQUE INFERIOR: CONDICIONES + CUADRO DE SUBTOTAL E IMPUESTOS -->
-          <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;">
-            <div style="flex:1;font-size:8.5px;color:#374151;padding-top:4px;">
+          <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:14px;">
+            <div style="flex:1;border:1px solid #e5e7eb;border-radius:6px;padding:7px 9px;background:#f9fafb;font-size:8.5px;color:#1f2937;">
+              <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#4A4A48;margin-bottom:4px;letter-spacing:0.4px;">Condiciones Comerciales Acordadas</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
+                <div><strong>Forma de pago:</strong> ${formaPago || '—'}</div>
+                <div><strong>Validez de la oferta:</strong> ${validezOferta || '—'}</div>
+                <div><strong>Costos de flete:</strong> ${modalidadFlete}${
+      Number(costoFlete || 0) > 0 ? ` (${moneda} $${numATextoArg(Number(costoFlete))})` : ''
+    }</div>
+                <div><strong>Lugar de entrega:</strong> ${lugarEntrega || 'A coordinar en obra'}</div>
+              </div>
               ${
-                condicionesPago
-                  ? `<div><strong>Condiciones de pago / notas:</strong> ${condicionesPago}</div>`
-                  : ''
-              }
-              ${
-                lugarEntrega
-                  ? `<div style="margin-top:3px;"><strong>Lugar / Plazo de entrega:</strong> ${lugarEntrega}</div>`
+                observacionesComerciales
+                  ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #d1d5db;"><strong>Observaciones:</strong> ${observacionesComerciales}</div>`
                   : ''
               }
             </div>
 
-            <div style="width:260px;border:1.5px solid #4A4A48;border-radius:8px;padding:7px 10px;background:#ffffff;">
+            <div style="width:255px;border:1.5px solid #4A4A48;border-radius:8px;padding:7px 10px;background:#ffffff;flex-shrink:0;">
               ${filasImpuestosHtml}
               <div style="margin-top:5px;padding-top:5px;border-top:2px solid #E5D100;background:#FEF9C3;margin-left:-10px;margin-right:-10px;margin-bottom:-7px;padding-left:10px;padding-right:10px;padding-bottom:6px;border-bottom-left-radius:6px;border-bottom-right-radius:6px;display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-size:11px;font-weight:900;color:#4A4A48;">TOTAL</span>
@@ -580,6 +692,22 @@ export default function ModalOrdenCompra({
       totalOrdenCompra
     )}</span>
               </div>
+            </div>
+          </div>
+
+          <div style="margin-top:10px;border:1px solid #e5e7eb;border-left:4px solid #4A4A48;border-radius:6px;padding:6px 10px;background:#ffffff;display:grid;grid-template-columns:1fr 1.3fr;gap:12px;font-size:8.5px;">
+            <div>
+              <div style="font-size:7.5px;font-weight:800;text-transform:uppercase;color:#6b7280;">Solicitado por</div>
+              <div style="font-size:9.5px;font-weight:800;color:#111827;margin-top:2px;">${
+                solicitadoPor || '—'
+              }</div>
+            </div>
+            <div>
+              <div style="font-size:7.5px;font-weight:800;text-transform:uppercase;color:#6b7280;">Autorizado por · Nivel de Aprobación</div>
+              <div style="font-size:9.5px;font-weight:800;color:#111827;margin-top:2px;">${
+                autorizadoPor || '—'
+              }</div>
+              <div style="font-size:8px;color:#4A4A48;margin-top:1px;">${nivelAutorizacion}</div>
             </div>
           </div>
 
@@ -616,11 +744,34 @@ export default function ModalOrdenCompra({
           ? totalOrdenCompra
           : Math.round((totalOrdenCompra / cotizacionRef) * 100) / 100;
 
+      const condicionesResumenTexto = [
+        `Pago: ${formaPago}`,
+        lugarEntrega ? `Entrega: ${lugarEntrega}` : '',
+        `Flete: ${modalidadFlete}${Number(costoFlete) > 0 ? ` ($${numATextoArg(costoFlete)})` : ''}`,
+        `Validez: ${validezOferta}`,
+        observacionesComerciales.trim(),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
       const detalleOcPayload = {
         nro_presupuesto: nroPresupuestoRef.trim() || null,
-        condiciones_pago: condicionesPago.trim() || null,
+        condiciones_pago: condicionesResumenTexto,
         lugar_entrega: lugarEntrega.trim() || null,
         archivo_nombre: archivoNombre || null,
+        condiciones_comerciales: {
+          forma_pago: formaPago,
+          lugar_entrega: lugarEntrega.trim() || null,
+          modalidad_flete: modalidadFlete,
+          costo_flete: Number(costoFlete || 0),
+          validez_oferta: validezOferta,
+          observaciones: observacionesComerciales.trim() || null,
+        },
+        firmas_aprobacion: {
+          solicitado_por: solicitadoPor.trim() || null,
+          nivel_autorizacion: nivelAutorizacion,
+          autorizado_por: autorizadoPor.trim() || null,
+        },
         proveedor_datos: {
           razon_social: proveedorFinal,
           cuit: cuit.trim() || null,
@@ -649,7 +800,7 @@ export default function ModalOrdenCompra({
         importe_usd: impUsd,
         estado: estadoOc,
         archivo_url: archivoUrl.trim() || null,
-        notas: condicionesPago.trim() || null,
+        notas: condicionesResumenTexto || null,
         detalle_oc: detalleOcPayload,
       };
 
@@ -782,7 +933,7 @@ export default function ModalOrdenCompra({
               </div>
 
               {/* 2. PROYECTO / OBRA + NRO OC + FECHA + ESTADO */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 relative z-40">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 relative z-50">
                 <div className="md:col-span-5 relative">
                   <label className="block text-xs font-bold text-gray-200 mb-1.5">
                     Proyecto / Obra Destino <span className="text-[#EAB308]">*</span>
@@ -820,6 +971,9 @@ export default function ModalOrdenCompra({
                           type="button"
                           onClick={() => {
                             setProyectoCodigo(p.codigo);
+                            if (p.ubicacion && !lugarEntrega) {
+                              setLugarEntrega(p.ubicacion);
+                            }
                             setDropAbierto(null);
                           }}
                           className="w-full px-4 py-2 text-left text-xs hover:bg-white/5 cursor-pointer"
@@ -886,7 +1040,7 @@ export default function ModalOrdenCompra({
               </div>
 
               {/* 3. FICHA COMPLETA DEL PROVEEDOR */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-30">
+              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-40">
                 <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
                   <Building2 className="w-4 h-4 text-[#EAB308]" />
                   Datos del Proveedor (Autocompletado desde directorio o editable)
@@ -1043,7 +1197,7 @@ export default function ModalOrdenCompra({
               </div>
 
               {/* 4. DETALLE DE MATERIALES / ÍTEMS DE LA ORDEN DE COMPRA */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-20">
+              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-30">
                 <div className="flex flex-wrap justify-between items-center gap-2">
                   <div className="text-xs font-extrabold text-white">
                     Detalle de Materiales y Precios ({items.length})
@@ -1276,7 +1430,7 @@ export default function ModalOrdenCompra({
                   </div>
                 </div>
 
-                {/* RESUMEN DE SUBTOTAL + IMPUESTOS + TOTAL */}
+                {/* RESUMEN DE SUBTOTAL + FLETE + IMPUESTOS + TOTAL */}
                 <div className="pt-3 border-t border-gray-800 flex flex-wrap justify-between items-center gap-3">
                   <span className="text-[11px] text-gray-400">
                     No suma como gasto en Finanzas hasta vincularla al cargar la factura de compra.
@@ -1290,6 +1444,14 @@ export default function ModalOrdenCompra({
                           {moneda} ${numATextoArg(subtotalNetoItems)}
                         </strong>
                       </div>
+                      {Number(costoFlete || 0) > 0 && (
+                        <div className="text-gray-400">
+                          Flete:{' '}
+                          <strong className="text-gray-200">
+                            {moneda} ${numATextoArg(Number(costoFlete))}
+                          </strong>
+                        </div>
+                      )}
                       {totalImpuestos > 0 && (
                         <div className="text-gray-400">
                           Impuestos:{' '}
@@ -1312,45 +1474,327 @@ export default function ModalOrdenCompra({
                 </div>
               </div>
 
-              {/* 5. CONDICIONES COMERCIALES Y ENLACE DRIVE OPCIONAL */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 relative z-10">
-                <div>
-                  <label className="block text-xs font-bold text-gray-200 mb-1">
-                    Ref. N° Presupuesto
-                  </label>
-                  <input
-                    type="text"
-                    value={nroPresupuestoRef}
-                    onChange={(e) => setNroPresupuestoRef(e.target.value)}
-                    placeholder="Ej. 10150"
-                    className="w-full bg-[#1C1C1C] border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
-                  />
+              {/* 5. CONDICIONES COMERCIALES ACORDADAS */}
+              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-25">
+                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <Truck className="w-4 h-4 text-[#EAB308]" />
+                  Condiciones Comerciales
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-200 mb-1">
-                    Condiciones de Pago
-                  </label>
-                  <input
-                    type="text"
-                    value={condicionesPago}
-                    onChange={(e) => setCondicionesPago(e.target.value)}
-                    placeholder="Ej. Transferencia 50% anticipo / 50% entrega"
-                    className="w-full bg-[#1C1C1C] border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
-                  />
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  <div className="md:col-span-4 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Forma de Pago Acordada
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDropAbierto((prev) => (prev === 'forma_pago' ? null : 'forma_pago'))
+                      }
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{formaPago}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    </button>
+                    {dropAbierto === 'forma_pago' && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-52 overflow-y-auto">
+                        {FORMAS_PAGO_OPCIONES.map((fp) => (
+                          <button
+                            key={fp}
+                            type="button"
+                            onClick={() => {
+                              setFormaPago(fp);
+                              setDropAbierto(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
+                          >
+                            {fp}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-3 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Validez de la Oferta
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDropAbierto((prev) => (prev === 'validez' ? null : 'validez'))
+                      }
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{validezOferta}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    </button>
+                    {dropAbierto === 'validez' && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
+                        {VALIDEZ_OFERTA_OPCIONES.map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => {
+                              setValidezOferta(val);
+                              setDropAbierto(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-3 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Costos de Flete
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setDropAbierto((prev) => (prev === 'flete' ? null : 'flete'))}
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{modalidadFlete}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    </button>
+                    {dropAbierto === 'flete' && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
+                        {MODALIDADES_FLETE_OPCIONES.map((mf) => (
+                          <button
+                            key={mf}
+                            type="button"
+                            onClick={() => {
+                              setModalidadFlete(mf);
+                              if (mf === 'Incluido en el precio (Bonificado)') setCostoFlete(0);
+                              setDropAbierto(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
+                          >
+                            {mf}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Importe Flete
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={costoFlete || ''}
+                      onChange={(e) => setCostoFlete(parseFloat(e.target.value) || 0)}
+                      placeholder="0.00"
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white text-right"
+                    />
+                  </div>
+
+                  <div className="md:col-span-6">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Lugar de Entrega
+                    </label>
+                    <input
+                      type="text"
+                      value={lugarEntrega}
+                      onChange={(e) => setLugarEntrega(e.target.value)}
+                      placeholder="Dirección de obra / depósito destino"
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Ref. N° Presupuesto
+                    </label>
+                    <input
+                      type="text"
+                      value={nroPresupuestoRef}
+                      onChange={(e) => setNroPresupuestoRef(e.target.value)}
+                      placeholder="Ej. 10150"
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="md:col-span-3">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
+                      <Link2 className="w-3 h-3 text-[#EAB308]" /> Enlace Drive
+                    </label>
+                    <input
+                      type="text"
+                      value={archivoUrl.startsWith('data:') ? '' : archivoUrl}
+                      onChange={(e) => setArchivoUrl(e.target.value)}
+                      placeholder={
+                        archivoUrl.startsWith('data:')
+                          ? 'Archivo adjunto ✓'
+                          : 'https://drive.google.com/...'
+                      }
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="md:col-span-12">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Notas Adicionales de Entrega / Acopio
+                    </label>
+                    <input
+                      type="text"
+                      value={observacionesComerciales}
+                      onChange={(e) => setObservacionesComerciales(e.target.value)}
+                      placeholder="Horarios de descarga en obra, contacto de recepción, etc."
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-gray-200 mb-1 flex items-center gap-1">
-                    <Link2 className="w-3 h-3 text-[#EAB308]" /> Enlace Drive Presupuesto
-                  </label>
-                  <input
-                    type="text"
-                    value={archivoUrl.startsWith('data:') ? '' : archivoUrl}
-                    onChange={(e) => setArchivoUrl(e.target.value)}
-                    placeholder={
-                      archivoUrl.startsWith('data:') ? 'Archivo adjunto ✓' : 'https://drive.google.com/...'
-                    }
-                    className="w-full bg-[#1C1C1C] border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
-                  />
+              </div>
+
+              {/* 6. FIRMAS DE APROBACIÓN (SOLICITA Y AUTORIZA PERSONAL ADMINISTRATIVO) */}
+              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-20">
+                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
+                  Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  {/* Quién solicita la compra */}
+                  <div className="md:col-span-4 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Solicita la Compra
+                    </label>
+                    <div className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={solicitadoPor}
+                        onFocus={() => setDropAbierto('solicita')}
+                        onChange={(e) => setSolicitadoPor(e.target.value)}
+                        placeholder="Responsable que solicita..."
+                        className="w-full bg-transparent text-xs font-semibold text-white outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDropAbierto((prev) => (prev === 'solicita' ? null : 'solicita'))
+                        }
+                        className="text-gray-400 hover:text-white cursor-pointer"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {dropAbierto === 'solicita' && listaEquipo.length > 0 && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-48 overflow-y-auto">
+                        {listaEquipo.map((eq) => (
+                          <button
+                            key={eq.id}
+                            type="button"
+                            onClick={() => {
+                              setSolicitadoPor(eq.nombre);
+                              setDropAbierto(null);
+                            }}
+                            className="w-full px-3 py-2 text-left hover:bg-white/5 cursor-pointer flex items-center justify-between"
+                          >
+                            <span className="text-xs font-bold text-white">{eq.nombre}</span>
+                            <span className="text-[10px] text-gray-400">{eq.rol || ''}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Nivel de autorización según monto */}
+                  <div className="md:col-span-5 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Nivel de Autorización según Monto
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDropAbierto((prev) =>
+                          prev === 'autoriza_nivel' ? null : 'autoriza_nivel'
+                        )
+                      }
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-[#D4EE36] flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="truncate">{nivelAutorizacion}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    </button>
+
+                    {dropAbierto === 'autoriza_nivel' && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
+                        {NIVELES_AUTORIZACION_MONTO.map((niv) => (
+                          <button
+                            key={niv}
+                            type="button"
+                            onClick={() => {
+                              setNivelAutorizacion(niv);
+                              if (niv.includes('Alejandro Fego')) {
+                                setAutorizadoPor('Alejandro Fego');
+                              }
+                              setDropAbierto(null);
+                            }}
+                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
+                          >
+                            {niv}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Quién autoriza la compra (Personal Administrativo / Titular) */}
+                  <div className="md:col-span-3 relative">
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                      Autoriza (Personal Admin.)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDropAbierto((prev) =>
+                          prev === 'autoriza_persona' ? null : 'autoriza_persona'
+                        )
+                      }
+                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="truncate">
+                        {autorizadoPor || 'Seleccionar administrativo...'}
+                      </span>
+                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                    </button>
+
+                    {dropAbierto === 'autoriza_persona' && (
+                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-48 overflow-y-auto">
+                        {equipoAdministrativo.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-gray-400">
+                            Sin personal administrativo cargado en Equipo.
+                          </div>
+                        ) : (
+                          equipoAdministrativo.map((eq) => (
+                            <button
+                              key={eq.id}
+                              type="button"
+                              onClick={() => {
+                                setAutorizadoPor(eq.nombre);
+                                setDropAbierto(null);
+                              }}
+                              className="w-full px-3 py-2 text-left hover:bg-white/5 cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <span className="text-xs font-bold text-white truncate">
+                                {eq.nombre}
+                              </span>
+                              <span className="text-[10px] text-[#EAB308] flex-shrink-0">
+                                {eq.rol || ''}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
