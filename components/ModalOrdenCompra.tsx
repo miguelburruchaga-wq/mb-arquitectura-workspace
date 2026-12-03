@@ -8,6 +8,7 @@ import {
   ItemPresupuestoDetectado,
   ImpuestosPresupuestoDetectados,
 } from '@/lib/leerFacturaPdf';
+import { FORMAS_PAGO_DEFAULT } from '@/components/ModalAjustesEstudio';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
 import {
   X,
@@ -46,17 +47,6 @@ const CONDICIONES_IVA = [
 ];
 
 const ESTADOS_OC = ['Pendiente', 'Aprobada', 'Convertida en Compra', 'Cancelada'];
-
-const FORMAS_PAGO_OPCIONES = [
-  'Contado / Transferencia inmediata',
-  'Transferencia 7 días',
-  'Transferencia 15 días',
-  'Cuenta Corriente 30 días',
-  'Cuenta Corriente 60 días',
-  '50% Anticipo / 50% contra entrega',
-  'Cheque / E-Cheq 30-60 días',
-  'Otra condición acordada',
-];
 
 const MODALIDADES_FLETE_OPCIONES = [
   'Incluido en el precio (Bonificado)',
@@ -266,6 +256,7 @@ export default function ModalOrdenCompra({
 
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
   const [listaEquipo, setListaEquipo] = useState<any[]>([]);
+  const [formasPagoConfig, setFormasPagoConfig] = useState<string[]>(FORMAS_PAGO_DEFAULT);
 
   const hoy = new Date().toISOString().split('T')[0];
 
@@ -277,7 +268,7 @@ export default function ModalOrdenCompra({
   const [nroPresupuestoRef, setNroPresupuestoRef] = useState('');
 
   // Condiciones comerciales
-  const [formaPago, setFormaPago] = useState('Contado / Transferencia inmediata');
+  const [formaPago, setFormaPago] = useState(FORMAS_PAGO_DEFAULT[0]);
   const [lugarEntrega, setLugarEntrega] = useState('');
   const [modalidadFlete, setModalidadFlete] = useState('Incluido en el precio (Bonificado)');
   const [costoFlete, setCostoFlete] = useState<number>(0);
@@ -319,12 +310,35 @@ export default function ModalOrdenCompra({
     otrosImpuestos: 0,
   });
 
-  // Presupuesto adjunto
+  // Enlace / ubicación externa de la factura o presupuesto (sin guardar archivos pesados en DB)
   const [archivoUrl, setArchivoUrl] = useState('');
-  const [archivoNombre, setArchivoNombre] = useState('');
+  const [archivoAnalizadoNombre, setArchivoAnalizadoNombre] = useState('');
 
   useEffect(() => {
     setMontado(true);
+  }, []);
+
+  // Leer formas de pago configuradas en Ajustes del Estudio y escuchar cambios
+  useEffect(() => {
+    const cargarFormasPago = () => {
+      try {
+        const raw = localStorage.getItem('mb_ajustes_estudio');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.formasPago) && parsed.formasPago.length > 0) {
+            setFormasPagoConfig(parsed.formasPago);
+            return;
+          }
+        }
+      } catch {
+        // Silencioso
+      }
+      setFormasPagoConfig(FORMAS_PAGO_DEFAULT);
+    };
+
+    cargarFormasPago();
+    window.addEventListener('mb_ajustes_actualizados', cargarFormasPago);
+    return () => window.removeEventListener('mb_ajustes_actualizados', cargarFormasPago);
   }, []);
 
   // Filtrar estrictamente personal administrativo / titular / dirección
@@ -404,7 +418,9 @@ export default function ModalOrdenCompra({
       setEstadoOc(ocEditando.estado || 'Pendiente');
       setNroPresupuestoRef(det.nro_presupuesto || '');
 
-      setFormaPago(condDet.forma_pago || det.condiciones_pago || 'Contado / Transferencia inmediata');
+      setFormaPago(
+        condDet.forma_pago || det.condiciones_pago || formasPagoConfig[0] || FORMAS_PAGO_DEFAULT[0]
+      );
       setLugarEntrega(condDet.lugar_entrega || det.lugar_entrega || '');
       setModalidadFlete(condDet.modalidad_flete || 'Incluido en el precio (Bonificado)');
       setCostoFlete(Number(condDet.costo_flete || 0));
@@ -446,8 +462,9 @@ export default function ModalOrdenCompra({
         ]);
       }
 
-      setArchivoUrl(ocEditando.archivo_url || '');
-      setArchivoNombre(det.archivo_nombre || '');
+      const urlExistente = String(ocEditando.archivo_url || '');
+      setArchivoUrl(urlExistente.startsWith('data:') ? '' : urlExistente);
+      setArchivoAnalizadoNombre(det.archivo_nombre || '');
     } else {
       const proyDefault = proyectos[0];
       setNroOc(generarSiguienteCodigoOc());
@@ -457,7 +474,7 @@ export default function ModalOrdenCompra({
       setEstadoOc('Pendiente');
       setNroPresupuestoRef('');
 
-      setFormaPago('Contado / Transferencia inmediata');
+      setFormaPago(formasPagoConfig[0] || FORMAS_PAGO_DEFAULT[0]);
       setLugarEntrega(proyDefault?.ubicacion || '');
       setModalidadFlete('Incluido en el precio (Bonificado)');
       setCostoFlete(0);
@@ -495,7 +512,7 @@ export default function ModalOrdenCompra({
         },
       ]);
       setArchivoUrl('');
-      setArchivoNombre('');
+      setArchivoAnalizadoNombre('');
     }
   }, [abierto, ocEditando]);
 
@@ -573,27 +590,15 @@ export default function ModalOrdenCompra({
     setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
   };
 
-  const procesarPresupuestoSubido = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Analiza el presupuesto 100% en memoria local sin subir ni guardar el archivo pesado en Supabase
+  const procesarPresupuestoLocalSinSubir = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setAnalizandoPresupuesto(true);
     setInfoLectura(null);
 
     try {
-      const ruta = `ordenes_compra/${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
-      const { error } = await supabase.storage
-        .from('documentos')
-        .upload(ruta, file, { upsert: true });
-
-      if (!error) {
-        const { data } = supabase.storage.from('documentos').getPublicUrl(ruta);
-        setArchivoUrl(data.publicUrl);
-      } else {
-        const reader = new FileReader();
-        reader.onload = () => setArchivoUrl(String(reader.result || ''));
-        reader.readAsDataURL(file);
-      }
-      setArchivoNombre(file.name);
+      setArchivoAnalizadoNombre(file.name);
 
       const resultado = await extraerItemsPresupuestoPdf(file);
       const resumenDetectado: string[] = [];
@@ -658,13 +663,18 @@ export default function ModalOrdenCompra({
       }
 
       if (resumenDetectado.length > 0) {
-        setInfoLectura(`Presupuesto procesado: ${resumenDetectado.join(' · ')}`);
+        setInfoLectura(
+          `Lectura local completada (${file.name} no se almacena en la nube): ${resumenDetectado.join(
+            ' · '
+          )}`
+        );
       } else {
         setInfoLectura(
-          'Archivo adjuntado. No se detectaron renglones tabulados automáticamente; podés cargarlos manualmente abajo.'
+          `Archivo "${file.name}" analizado localmente. Completá los ítems manualmente y pegá el link de ubicación si querés vincularlo.`
         );
       }
     } finally {
+      e.target.value = '';
       setAnalizandoPresupuesto(false);
     }
   };
@@ -896,11 +906,14 @@ export default function ModalOrdenCompra({
         .filter(Boolean)
         .join(' · ');
 
+      const enlaceLimpio = archivoUrl.trim();
+      const enlaceSeguro = enlaceLimpio.startsWith('data:') ? null : enlaceLimpio || null;
+
       const detalleOcPayload = {
         nro_presupuesto: nroPresupuestoRef.trim() || null,
         condiciones_pago: condicionesResumenTexto,
         lugar_entrega: lugarEntrega.trim() || null,
-        archivo_nombre: archivoNombre || null,
+        archivo_nombre: archivoAnalizadoNombre || null,
         condiciones_comerciales: {
           forma_pago: formaPago,
           lugar_entrega: lugarEntrega.trim() || null,
@@ -941,7 +954,7 @@ export default function ModalOrdenCompra({
         valor_usd: cotizacionRef,
         importe_usd: impUsd,
         estado: estadoOc,
-        archivo_url: archivoUrl.trim() || null,
+        archivo_url: enlaceSeguro,
         notas: condicionesResumenTexto || null,
         detalle_oc: detalleOcPayload,
       };
@@ -1001,6 +1014,15 @@ export default function ModalOrdenCompra({
     etiqueta: eq.nombre,
     subtitulo: eq.rol || 'Administración',
   }));
+
+  // Asegurar que si la OC editando tenía una forma de pago histórica no listada, también aparezca
+  const opcionesFormasPago: OpcionSelectPortal[] = useMemo(() => {
+    const lista = [...formasPagoConfig];
+    if (formaPago && !lista.includes(formaPago)) {
+      lista.unshift(formaPago);
+    }
+    return lista.map((fp) => ({ valor: fp, etiqueta: fp }));
+  }, [formasPagoConfig, formaPago]);
 
   return (
     <>
@@ -1081,16 +1103,16 @@ export default function ModalOrdenCompra({
               {/* ===================================================================== */}
               {solapaActiva === 'materiales' && (
                 <>
-                  {/* CARGA DE PRESUPUESTO AUTOMÁTICA */}
-                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-2.5">
+                  {/* LECTURA LOCAL DE PRESUPUESTO + LINK DE UBICACIÓN EXTERNA */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
                     <div className="flex flex-wrap justify-between items-center gap-2">
                       <div>
                         <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
                           <FileSpreadsheet className="w-4 h-4 text-[#D4EE36]" />
-                          Cargar Presupuesto del Proveedor (Autocompletado)
+                          Leer Presupuesto (Extracción rápida sin cargar peso en la base)
                         </div>
                         <p className="text-[11px] text-gray-400 mt-0.5">
-                          Subí PDF o imagen para extraer renglones, precios, IVA y proveedor, o cargalos manualmente abajo.
+                          Seleccioná el PDF o imagen para extraer materiales, precios e IVA al instante. El archivo no se sube a la nube; guardá su link de ubicación abajo si querés vincularlo.
                         </p>
                       </div>
 
@@ -1100,34 +1122,53 @@ export default function ModalOrdenCompra({
                           onClick={() => setVisorPrevio(true)}
                           className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Ver presupuesto
+                          <Eye className="w-3.5 h-3.5" /> Abrir enlace
                         </button>
                       )}
                     </div>
 
-                    <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-3.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[#141414]">
-                      {analizandoPresupuesto ? (
-                        <Loader2 className="w-5 h-5 text-[#D4EE36] animate-spin mb-1" />
-                      ) : (
-                        <Upload className="w-5 h-5 text-[#D4EE36] mb-1" />
-                      )}
-                      <span className="text-xs font-extrabold text-[#D4EE36]">
-                        {analizandoPresupuesto
-                          ? 'Leyendo presupuesto y extrayendo materiales...'
-                          : 'Seleccionar presupuesto (PDF o Imagen JPG/PNG)'}
-                      </span>
-                      <span className="text-[11px] text-gray-400 mt-0.5">
-                        {archivoNombre
-                          ? `Archivo cargado: ${archivoNombre}`
-                          : 'Omití este paso si el proveedor no envió presupuesto físico'}
-                      </span>
-                      <input
-                        type="file"
-                        accept=".pdf,image/*"
-                        onChange={procesarPresupuestoSubido}
-                        className="hidden"
-                      />
-                    </label>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                      <label className="md:col-span-6 border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-3 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[#141414]">
+                        {analizandoPresupuesto ? (
+                          <Loader2 className="w-5 h-5 text-[#D4EE36] animate-spin mb-1" />
+                        ) : (
+                          <Upload className="w-5 h-5 text-[#D4EE36] mb-1" />
+                        )}
+                        <span className="text-xs font-extrabold text-[#D4EE36]">
+                          {analizandoPresupuesto
+                            ? 'Leyendo presupuesto...'
+                            : 'Leer datos desde PDF o Imagen'}
+                        </span>
+                        <span className="text-[10px] text-gray-400 mt-0.5">
+                          {archivoAnalizadoNombre
+                            ? `Último leído: ${archivoAnalizadoNombre}`
+                            : 'Lectura local instantánea (0 KB en base de datos)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          onChange={procesarPresupuestoLocalSinSubir}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <div className="md:col-span-6 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-gray-300 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-[#EAB308]" />
+                          Link con la ubicación del presupuesto / factura:
+                        </label>
+                        <input
+                          type="text"
+                          value={archivoUrl}
+                          onChange={(e) => setArchivoUrl(e.target.value)}
+                          placeholder="https://drive.google.com/... o ruta de carpeta compartida"
+                          className="w-full bg-[#141414] border border-gray-700 focus:border-[#EAB308] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <p className="text-[10px] text-gray-400">
+                          Se guarda únicamente el enlace liviano para abrir el documento sin ralentizar el sistema.
+                        </p>
+                      </div>
+                    </div>
 
                     {infoLectura && (
                       <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl px-3.5 py-2 text-xs text-emerald-300 flex items-center gap-2">
@@ -1541,9 +1582,14 @@ export default function ModalOrdenCompra({
 
                   {/* CONDICIONES COMERCIALES */}
                   <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
-                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                      <Truck className="w-4 h-4 text-[#EAB308]" />
-                      Condiciones Comerciales
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Truck className="w-4 h-4 text-[#EAB308]" />
+                        Condiciones Comerciales
+                      </div>
+                      <span className="text-[10px] text-gray-400">
+                        Podés agregar o quitar formas de pago desde Configuración (Ajustes del Estudio)
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -1553,7 +1599,7 @@ export default function ModalOrdenCompra({
                         </label>
                         <SelectPortalOscuro
                           valor={formaPago}
-                          opciones={FORMAS_PAGO_OPCIONES.map((fp) => ({ valor: fp, etiqueta: fp }))}
+                          opciones={opcionesFormasPago}
                           onChange={setFormaPago}
                         />
                       </div>
@@ -1629,17 +1675,13 @@ export default function ModalOrdenCompra({
 
                       <div className="md:col-span-3">
                         <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
-                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Enlace Drive
+                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Link Presupuesto / Factura
                         </label>
                         <input
                           type="text"
-                          value={archivoUrl.startsWith('data:') ? '' : archivoUrl}
+                          value={archivoUrl}
                           onChange={(e) => setArchivoUrl(e.target.value)}
-                          placeholder={
-                            archivoUrl.startsWith('data:')
-                              ? 'Archivo adjunto ✓'
-                              : 'https://drive.google.com/...'
-                          }
+                          placeholder="https://drive.google.com/..."
                           className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
                         />
                       </div>
@@ -1756,7 +1798,7 @@ export default function ModalOrdenCompra({
       <VisorArchivoModal
         abierto={visorPrevio}
         url={archivoUrl}
-        titulo={archivoNombre || `Presupuesto · ${nroOc}`}
+        titulo={`Presupuesto / Factura · ${nroOc}`}
         onClose={() => setVisorPrevio(false)}
       />
     </>

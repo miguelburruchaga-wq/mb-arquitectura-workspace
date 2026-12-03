@@ -24,6 +24,7 @@ import {
   Palette,
   KeyRound,
   RotateCcw,
+  CreditCard,
 } from 'lucide-react';
 
 const MONEDAS_DISPONIBLES = [
@@ -55,6 +56,17 @@ export const TIPOLOGIAS_PROYECTO_DEFAULT = [
   'Edificio Residencial',
   'Mobiliario y Equipamiento',
   'Estación de Servicio',
+];
+
+export const FORMAS_PAGO_DEFAULT = [
+  'Contado / Transferencia inmediata',
+  'Transferencia 7 días',
+  'Transferencia 15 días',
+  'Cuenta Corriente 30 días',
+  'Cuenta Corriente 60 días',
+  '50% Anticipo / 50% contra entrega',
+  'Cheque / E-Cheq 30-60 días',
+  'Otra condición acordada',
 ];
 
 const PALETAS_SISTEMA: {
@@ -124,9 +136,10 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     paleta: 'Paleta del sistema',
     enVivo: 'Aplicación en vivo',
     activa: '✓ Activa',
-    s4: '4. Etapas y tipologías de obra',
+    s4: '4. Etapas, tipologías y formas de pago',
     etapasTitulo: 'Etapas de proyecto y obra',
     tipologiasTitulo: 'Tipologías de obra del estudio',
+    formasPagoTitulo: 'Formas de pago acordadas (Órdenes de Compra)',
     anadir: '+ Añadir',
     s5: '5. Respaldo y blindaje de datos (Copia de seguridad)',
     cerrar: 'Cerrar',
@@ -154,9 +167,10 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     paleta: 'System color palette',
     enVivo: 'Live preview',
     activa: '✓ Active',
-    s4: '4. Project stages & building types',
+    s4: '4. Project stages, building types & payment terms',
     etapasTitulo: 'Project & construction stages',
     tipologiasTitulo: 'Studio project typologies',
+    formasPagoTitulo: 'Agreed payment methods (Purchase Orders)',
     anadir: '+ Add',
     s5: '5. Data backup & security',
     cerrar: 'Close',
@@ -184,9 +198,10 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     paleta: 'Paleta do sistema',
     enVivo: 'Aplicação ao vivo',
     activa: '✓ Ativa',
-    s4: '4. Etapas e tipologias de obra',
+    s4: '4. Etapas, tipologias e formas de pagamento',
     etapasTitulo: 'Etapas de projeto e obra',
     tipologiasTitulo: 'Tipologias de obra do escritório',
+    formasPagoTitulo: 'Formas de pagamento acordadas (Ordens de Compra)',
     anadir: '+ Adicionar',
     s5: '5. Backup e segurança de dados',
     cerrar: 'Fechar',
@@ -226,6 +241,8 @@ export default function ModalAjustesEstudio({
   const [nuevaEtapa, setNuevaEtapa] = useState('');
   const [tipologias, setTipologias] = useState<string[]>(TIPOLOGIAS_PROYECTO_DEFAULT);
   const [nuevaTipologia, setNuevaTipologia] = useState('');
+  const [formasPago, setFormasPago] = useState<string[]>(FORMAS_PAGO_DEFAULT);
+  const [nuevaFormaPago, setNuevaFormaPago] = useState('');
   const [descargando, setDescargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -263,7 +280,6 @@ export default function ModalAjustesEstudio({
         if (Array.isArray(parsed.monedasActivas)) setMonedasActivas(parsed.monedasActivas);
         if (parsed.monedaPrincipal) setMonedaPrincipal(parsed.monedaPrincipal);
 
-        // Si tenía guardadas las etapas viejas ("Presupuesto y Compras" / "Entrega y Post-Obra"), actualizar a las 7 reales
         if (Array.isArray(parsed.etapas) && parsed.etapas.length > 0) {
           const tieneViejas = parsed.etapas.some(
             (e: string) => e === 'Presupuesto y Compras' || e === 'Entrega y Post-Obra'
@@ -284,6 +300,11 @@ export default function ModalAjustesEstudio({
         if (Array.isArray(parsed.tipologias) && parsed.tipologias.length > 0) {
           setTipologias(parsed.tipologias);
         }
+        if (Array.isArray(parsed.formasPago) && parsed.formasPago.length > 0) {
+          setFormasPago(parsed.formasPago);
+        } else {
+          setFormasPago(FORMAS_PAGO_DEFAULT);
+        }
         if (parsed.cuitEstudio) setCuitEstudio(parsed.cuitEstudio);
         if (parsed.cbuEstudio !== undefined) setCbuEstudio(parsed.cbuEstudio);
         if (parsed.aliasEstudio !== undefined) setAliasEstudio(parsed.aliasEstudio);
@@ -302,7 +323,11 @@ export default function ModalAjustesEstudio({
     setTimeout(() => setToast(null), 3000);
   };
 
-  const sincronizarLocalStorage = (nuevasEtapas: string[], nuevasTipologias: string[]) => {
+  const sincronizarLocalStorage = (
+    nuevasEtapas: string[],
+    nuevasTipologias: string[],
+    nuevasFormasPago: string[]
+  ) => {
     try {
       const actual = JSON.parse(localStorage.getItem('mb_ajustes_estudio') || '{}');
       localStorage.setItem(
@@ -311,6 +336,7 @@ export default function ModalAjustesEstudio({
           ...actual,
           etapas: nuevasEtapas,
           tipologias: nuevasTipologias,
+          formasPago: nuevasFormasPago,
         })
       );
       window.dispatchEvent(new Event('mb_ajustes_actualizados'));
@@ -338,7 +364,7 @@ export default function ModalAjustesEstudio({
     const actualizadas = [...etapas, val];
     setEtapas(actualizadas);
     setNuevaEtapa('');
-    sincronizarLocalStorage(actualizadas, tipologias);
+    sincronizarLocalStorage(actualizadas, tipologias, formasPago);
     mostrarToast(`Etapa "${val}" agregada`);
   };
 
@@ -346,12 +372,12 @@ export default function ModalAjustesEstudio({
     if (etapas.length <= 1) return;
     const actualizadas = etapas.filter((item) => item !== et);
     setEtapas(actualizadas);
-    sincronizarLocalStorage(actualizadas, tipologias);
+    sincronizarLocalStorage(actualizadas, tipologias, formasPago);
   };
 
   const restablecerEtapasReales = () => {
     setEtapas(ETAPAS_PROYECTO_REALES);
-    sincronizarLocalStorage(ETAPAS_PROYECTO_REALES, tipologias);
+    sincronizarLocalStorage(ETAPAS_PROYECTO_REALES, tipologias, formasPago);
     mostrarToast('Etapas reales de Proyectos restablecidas');
   };
 
@@ -361,7 +387,7 @@ export default function ModalAjustesEstudio({
     const actualizadas = [...tipologias, val];
     setTipologias(actualizadas);
     setNuevaTipologia('');
-    sincronizarLocalStorage(etapas, actualizadas);
+    sincronizarLocalStorage(etapas, actualizadas, formasPago);
     mostrarToast(`Tipología "${val}" agregada`);
   };
 
@@ -369,7 +395,30 @@ export default function ModalAjustesEstudio({
     if (tipologias.length <= 1) return;
     const actualizadas = tipologias.filter((x) => x !== tip);
     setTipologias(actualizadas);
-    sincronizarLocalStorage(etapas, actualizadas);
+    sincronizarLocalStorage(etapas, actualizadas, formasPago);
+  };
+
+  const agregarFormaPago = () => {
+    const val = nuevaFormaPago.trim();
+    if (!val || formasPago.includes(val)) return;
+    const actualizadas = [...formasPago, val];
+    setFormasPago(actualizadas);
+    setNuevaFormaPago('');
+    sincronizarLocalStorage(etapas, tipologias, actualizadas);
+    mostrarToast(`Forma de pago "${val}" agregada`);
+  };
+
+  const eliminarFormaPago = (fp: string) => {
+    if (formasPago.length <= 1) return;
+    const actualizadas = formasPago.filter((x) => x !== fp);
+    setFormasPago(actualizadas);
+    sincronizarLocalStorage(etapas, tipologias, actualizadas);
+  };
+
+  const restablecerFormasPago = () => {
+    setFormasPago(FORMAS_PAGO_DEFAULT);
+    sincronizarLocalStorage(etapas, tipologias, FORMAS_PAGO_DEFAULT);
+    mostrarToast('Formas de pago restablecidas');
   };
 
   const descargarRespaldo = async () => {
@@ -455,6 +504,7 @@ export default function ModalAjustesEstudio({
       paleta,
       etapas,
       tipologias,
+      formasPago,
       cuitEstudio,
       cbuEstudio,
       aliasEstudio,
@@ -798,12 +848,13 @@ export default function ModalAjustesEstudio({
             </div>
           </section>
 
-          {/* 4. ETAPAS Y TIPOLOGÍAS DE OBRA */}
+          {/* 4. ETAPAS, TIPOLOGÍAS DE OBRA Y FORMAS DE PAGO */}
           <section className="space-y-4">
             <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
               <Layers className="w-4 h-4 text-[#EAB308]" /> {t.s4}
             </h3>
 
+            {/* Etapas */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-white">{t.etapasTitulo}</span>
@@ -863,6 +914,7 @@ export default function ModalAjustesEstudio({
               </div>
             </div>
 
+            {/* Tipologías */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-[#EAB308]" /> {t.tipologiasTitulo}
@@ -905,6 +957,65 @@ export default function ModalAjustesEstudio({
                 <button
                   type="button"
                   onClick={agregarTipologia}
+                  className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  {t.anadir}
+                </button>
+              </div>
+            </div>
+
+            {/* Formas de Pago Acordadas (Órdenes de Compra) */}
+            <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <CreditCard className="w-3.5 h-3.5 text-[#EAB308]" /> {t.formasPagoTitulo}
+                </span>
+                <button
+                  type="button"
+                  onClick={restablecerFormasPago}
+                  className="text-[11px] font-bold text-gray-400 hover:text-[#EAB308] inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" /> Restablecer formas de pago
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {formasPago.map((fp) => (
+                  <span
+                    key={fp}
+                    className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-1.5 text-xs text-gray-200 inline-flex items-center gap-2"
+                  >
+                    {fp}
+                    {formasPago.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => eliminarFormaPago(fp)}
+                        className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex gap-2 pt-1">
+                <input
+                  type="text"
+                  value={nuevaFormaPago}
+                  onChange={(e) => setNuevaFormaPago(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      agregarFormaPago();
+                    }
+                  }}
+                  placeholder="Nueva forma de pago (ej. Transferencia 45 días / Acopio)"
+                  className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
+                />
+                <button
+                  type="button"
+                  onClick={agregarFormaPago}
                   className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
                 >
                   {t.anadir}
