@@ -98,7 +98,7 @@ export default function ComprasClient({
   const [listaProyectos, setListaProyectos] = useState<any[]>(proyectos);
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
 
-  const [vista, setVista] = useState<'listado' | 'ordenes' | 'proveedores'>('listado');
+  const [vista, setVista] = useState<'ordenes' | 'listado' | 'proveedores'>('listado');
   const [proveedorExpandido, setProveedorExpandido] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [filtroProyecto, setFiltroProyecto] = useState('Todas');
@@ -708,19 +708,9 @@ export default function ComprasClient({
 
       {/* CONTENEDOR DESKTOP (>= 768px) */}
       <div className="hidden md:block">
-        {/* SELECTOR DE VISTA (3 PESTAÑAS) */}
+        {/* SELECTOR DE VISTA (3 PESTAÑAS — ORDEN DE COMPRA A LA IZQUIERDA) */}
         <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
           <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex gap-1">
-            <button
-              type="button"
-              onClick={() => setVista('listado')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                vista === 'listado' ? 'bg-[#EAB308] text-black' : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> Listado de Compras
-            </button>
-
             <button
               type="button"
               onClick={() => setVista('ordenes')}
@@ -730,6 +720,16 @@ export default function ComprasClient({
             >
               <ClipboardList className="w-3.5 h-3.5" /> Listado de Orden de Compra (
               {soloOrdenesCompra.length})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVista('listado')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                vista === 'listado' ? 'bg-[#EAB308] text-black' : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" /> Listado de Compras
             </button>
 
             <button
@@ -813,159 +813,7 @@ export default function ComprasClient({
           </div>
         </div>
 
-        {/* VISTA 1: LISTADO DE COMPRAS */}
-        {vista === 'listado' && (
-          <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
-            <h2 className="text-sm font-extrabold text-white mb-4">
-              Registros de Compras ({comprasFiltradas.length})
-            </h2>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                    <th className="py-3 px-3">FECHA / FACTURA</th>
-                    <th className="py-3 px-3">PROYECTO</th>
-                    <th className="py-3 px-3">PROVEEDOR / CONCEPTO</th>
-                    <th className="py-3 px-3">IMPORTE ORIGINAL</th>
-                    <th className="py-3 px-3">EQUIV. USD</th>
-                    <th className="py-3 px-3">ESTADO</th>
-                    <th className="py-3 px-3 text-right">COMPROBANTE</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 text-xs">
-                  {comprasFiltradas.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-gray-400">
-                        No hay compras que coincidan con los filtros seleccionados.
-                      </td>
-                    </tr>
-                  ) : (
-                    comprasFiltradas.map((c) => {
-                      const esNc = c.tipo_comprobante === 'Nota de Crédito';
-                      return (
-                        <tr
-                          key={c.id}
-                          onClick={() => abrirEdicionCompra(c)}
-                          className="hover:bg-white/5 transition-colors cursor-pointer"
-                        >
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-white">{c.fecha || '—'}</div>
-                            <div className="text-[11px] text-gray-400 flex items-center gap-1.5">
-                              <span>{c.nro_orden || '—'}</span>
-                              {esNc && (
-                                <span className="px-1.5 py-0.2 rounded bg-emerald-950/80 border border-emerald-700/50 text-emerald-400 text-[9px] font-extrabold">
-                                  NC
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            {c.proyecto_codigo ? (
-                              <div>
-                                <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-extrabold">
-                                  {c.proyecto_codigo}
-                                </span>
-                                <div className="text-[11px] text-gray-300 mt-0.5">
-                                  {c.proyecto_nombre || ''}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-gray-400">General</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-white">{c.proveedor}</div>
-                            <div className="text-[11px] text-gray-400">{c.concepto}</div>
-                          </td>
-
-                          <td
-                            className={`py-3.5 px-3 font-extrabold ${
-                              esNc ? 'text-emerald-400' : 'text-white'
-                            }`}
-                          >
-                            {esNc ? '-' : ''}
-                            {String(c.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
-                            {Number(c.importe || 0).toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-
-                          <td
-                            className={`py-3.5 px-3 font-extrabold ${
-                              esNc ? 'text-emerald-400' : 'text-[#EAB308]'
-                            }`}
-                          >
-                            {esNc ? '-' : ''}USD $
-                            {Number(
-                              String(c.moneda || '').toUpperCase() === 'USD'
-                                ? c.importe || 0
-                                : c.importe_usd || 0
-                            ).toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-
-                          <td
-                            className="py-3.5 px-3"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <select
-                              value={c.estado || 'Encargado'}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => cambiarEstadoCompraRapido(e, c)}
-                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
-                                c.estado || 'Encargado'
-                              )}`}
-                            >
-                              {ESTADOS_COMPRA.map((est) => (
-                                <option key={est} value={est} className="bg-[#181818] text-white">
-                                  {est}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-
-                          <td className="py-3.5 px-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => abrirPdfBajoDemanda(e, c)}
-                                className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                {cargandoPdfId === c.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <FileText className="w-3.5 h-3.5" />
-                                )}
-                                PDF
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={(e) => eliminarCompraDirecto(e, c)}
-                                title="Eliminar compra (enviar a papelera)"
-                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* VISTA 2: LISTADO DE ORDEN DE COMPRA */}
+        {/* VISTA 1: LISTADO DE ORDEN DE COMPRA */}
         {vista === 'ordenes' && (
           <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
             <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
@@ -1107,6 +955,158 @@ export default function ComprasClient({
                                 type="button"
                                 onClick={(e) => eliminarCompraDirecto(e, oc)}
                                 className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* VISTA 2: LISTADO DE COMPRAS */}
+        {vista === 'listado' && (
+          <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
+            <h2 className="text-sm font-extrabold text-white mb-4">
+              Registros de Compras ({comprasFiltradas.length})
+            </h2>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    <th className="py-3 px-3">FECHA / FACTURA</th>
+                    <th className="py-3 px-3">PROYECTO</th>
+                    <th className="py-3 px-3">PROVEEDOR / CONCEPTO</th>
+                    <th className="py-3 px-3">IMPORTE ORIGINAL</th>
+                    <th className="py-3 px-3">EQUIV. USD</th>
+                    <th className="py-3 px-3">ESTADO</th>
+                    <th className="py-3 px-3 text-right">COMPROBANTE</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10 text-xs">
+                  {comprasFiltradas.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-gray-400">
+                        No hay compras que coincidan con los filtros seleccionados.
+                      </td>
+                    </tr>
+                  ) : (
+                    comprasFiltradas.map((c) => {
+                      const esNc = c.tipo_comprobante === 'Nota de Crédito';
+                      return (
+                        <tr
+                          key={c.id}
+                          onClick={() => abrirEdicionCompra(c)}
+                          className="hover:bg-white/5 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3.5 px-3">
+                            <div className="font-bold text-white">{c.fecha || '—'}</div>
+                            <div className="text-[11px] text-gray-400 flex items-center gap-1.5">
+                              <span>{c.nro_orden || '—'}</span>
+                              {esNc && (
+                                <span className="px-1.5 py-0.2 rounded bg-emerald-950/80 border border-emerald-700/50 text-emerald-400 text-[9px] font-extrabold">
+                                  NC
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            {c.proyecto_codigo ? (
+                              <div>
+                                <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-extrabold">
+                                  {c.proyecto_codigo}
+                                </span>
+                                <div className="text-[11px] text-gray-300 mt-0.5">
+                                  {c.proyecto_nombre || ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">General</span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="font-bold text-white">{c.proveedor}</div>
+                            <div className="text-[11px] text-gray-400">{c.concepto}</div>
+                          </td>
+
+                          <td
+                            className={`py-3.5 px-3 font-extrabold ${
+                              esNc ? 'text-emerald-400' : 'text-white'
+                            }`}
+                          >
+                            {esNc ? '-' : ''}
+                            {String(c.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
+                            {Number(c.importe || 0).toLocaleString('es-AR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+
+                          <td
+                            className={`py-3.5 px-3 font-extrabold ${
+                              esNc ? 'text-emerald-400' : 'text-[#EAB308]'
+                            }`}
+                          >
+                            {esNc ? '-' : ''}USD $
+                            {Number(
+                              String(c.moneda || '').toUpperCase() === 'USD'
+                                ? c.importe || 0
+                                : c.importe_usd || 0
+                            ).toLocaleString('es-AR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+
+                          <td
+                            className="py-3.5 px-3"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <select
+                              value={c.estado || 'Encargado'}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => cambiarEstadoCompraRapido(e, c)}
+                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
+                                c.estado || 'Encargado'
+                              )}`}
+                            >
+                              {ESTADOS_COMPRA.map((est) => (
+                                <option key={est} value={est} className="bg-[#181818] text-white">
+                                  {est}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+
+                          <td className="py-3.5 px-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => abrirPdfBajoDemanda(e, c)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {cargandoPdfId === c.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5" />
+                                )}
+                                PDF
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => eliminarCompraDirecto(e, c)}
+                                title="Eliminar compra (enviar a papelera)"
+                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

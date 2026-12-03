@@ -25,6 +25,9 @@ import {
   Receipt,
   Truck,
   ShieldCheck,
+  Check,
+  Package,
+  FileCheck,
 } from 'lucide-react';
 
 function numATextoArg(n: number): string {
@@ -76,6 +79,167 @@ const NIVELES_AUTORIZACION_MONTO = [
   'Titular / Dirección General — Alejandro Fego (Sin límite de monto)',
 ];
 
+interface OpcionSelectPortal {
+  valor: string;
+  etiqueta: string;
+  subtitulo?: string;
+  badge?: string;
+}
+
+function SelectPortalOscuro({
+  valor,
+  placeholder,
+  opciones,
+  onChange,
+  accentColor = 'white',
+}: {
+  valor: string;
+  placeholder?: string;
+  opciones: OpcionSelectPortal[];
+  onChange: (nuevoValor: string) => void;
+  accentColor?: 'white' | 'lime' | 'gold';
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    abrirArriba: boolean;
+  }>({ top: 0, left: 0, width: 240, abrirArriba: false });
+
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const toggleMenu = () => {
+    if (!abierto && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      const espacioAbajo = window.innerHeight - rect.bottom;
+      const abrirArriba = espacioAbajo < 230 && rect.top > 230;
+      setCoords({
+        top: abrirArriba ? rect.top - 6 : rect.bottom + 6,
+        left: rect.left,
+        width: Math.max(rect.width, 220),
+        abrirArriba,
+      });
+    }
+    setAbierto((prev) => !prev);
+  };
+
+  useEffect(() => {
+    if (!abierto) return;
+    const cerrar = (e: MouseEvent) => {
+      if (
+        btnRef.current &&
+        !btnRef.current.contains(e.target as Node) &&
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node)
+      ) {
+        setAbierto(false);
+      }
+    };
+    const cerrarScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setAbierto(false);
+    };
+    document.addEventListener('mousedown', cerrar);
+    window.addEventListener('scroll', cerrarScroll, true);
+    window.addEventListener('resize', cerrarScroll);
+    return () => {
+      document.removeEventListener('mousedown', cerrar);
+      window.removeEventListener('scroll', cerrarScroll, true);
+      window.removeEventListener('resize', cerrarScroll);
+    };
+  }, [abierto]);
+
+  const seleccionada = opciones.find((o) => o.valor === valor);
+  const textoColor =
+    accentColor === 'lime'
+      ? 'text-[#D4EE36]'
+      : accentColor === 'gold'
+      ? 'text-[#EAB308]'
+      : 'text-white';
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={toggleMenu}
+        className={`w-full bg-[#141414] border transition-colors rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+          abierto ? 'border-[#EAB308] ring-1 ring-[#EAB308]/40' : 'border-gray-700 hover:border-gray-500'
+        }`}
+      >
+        <span className={`truncate ${seleccionada ? textoColor : 'text-gray-400'}`}>
+          {seleccionada ? seleccionada.etiqueta : placeholder || 'Seleccionar...'}
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-gray-400 flex-shrink-0 transition-transform ${
+            abierto ? 'rotate-180 text-[#EAB308]' : ''
+          }`}
+        />
+      </button>
+
+      {abierto &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              top: coords.abrirArriba ? 'auto' : `${coords.top}px`,
+              bottom: coords.abrirArriba ? `${window.innerHeight - coords.top}px` : 'auto',
+              zIndex: 99999,
+            }}
+            className="bg-[#181818] border border-gray-600 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.95)] py-1.5 max-h-56 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#4b5563_#181818]"
+          >
+            {opciones.length === 0 ? (
+              <div className="px-3.5 py-2.5 text-xs text-gray-400">Sin opciones disponibles</div>
+            ) : (
+              opciones.map((op) => {
+                const activo = op.valor === valor;
+                return (
+                  <button
+                    key={op.valor}
+                    type="button"
+                    onClick={() => {
+                      onChange(op.valor);
+                      setAbierto(false);
+                    }}
+                    className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      activo
+                        ? 'bg-[#EAB308]/15 text-[#EAB308]'
+                        : 'text-gray-100 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">{op.etiqueta}</div>
+                      {op.subtitulo && (
+                        <div className="text-[10px] text-gray-400 truncate mt-0.5">
+                          {op.subtitulo}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      {op.badge && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-[#D4EE36] border border-white/10">
+                          {op.badge}
+                        </span>
+                      )}
+                      {activo && <Check className="w-3.5 h-3.5 text-[#EAB308]" />}
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 export default function ModalOrdenCompra({
   abierto,
   onClose,
@@ -94,6 +258,7 @@ export default function ModalOrdenCompra({
   proveedores?: any[];
 }) {
   const [montado, setMontado] = useState(false);
+  const [solapaActiva, setSolapaActiva] = useState<'materiales' | 'condiciones'>('materiales');
   const [cargando, setCargando] = useState(false);
   const [analizandoPresupuesto, setAnalizandoPresupuesto] = useState(false);
   const [infoLectura, setInfoLectura] = useState<string | null>(null);
@@ -101,21 +266,6 @@ export default function ModalOrdenCompra({
 
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
   const [listaEquipo, setListaEquipo] = useState<any[]>([]);
-
-  const [dropAbierto, setDropAbierto] = useState<
-    | null
-    | 'proyecto'
-    | 'proveedor'
-    | 'iva'
-    | 'estado'
-    | 'forma_pago'
-    | 'flete'
-    | 'validez'
-    | 'solicita'
-    | 'autoriza_nivel'
-    | 'autoriza_persona'
-  >(null);
-  const refForm = useRef<HTMLFormElement>(null);
 
   const hoy = new Date().toISOString().split('T')[0];
 
@@ -140,6 +290,7 @@ export default function ModalOrdenCompra({
   const [autorizadoPor, setAutorizadoPor] = useState('');
 
   // Datos fiscales y de contacto completos del proveedor
+  const [proveedorSelectId, setProveedorSelectId] = useState('');
   const [razonSocial, setRazonSocial] = useState('');
   const [cuit, setCuit] = useState('');
   const [condicionIva, setCondicionIva] = useState('Responsable Inscripto');
@@ -176,17 +327,7 @@ export default function ModalOrdenCompra({
     setMontado(true);
   }, []);
 
-  useEffect(() => {
-    const handleClickAfuera = (e: MouseEvent) => {
-      if (refForm.current && !refForm.current.contains(e.target as Node)) {
-        setDropAbierto(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickAfuera);
-    return () => document.removeEventListener('mousedown', handleClickAfuera);
-  }, []);
-
-  // Filtrar personal administrativo (y titular/dirección) del equipo para "Autoriza la Compra"
+  // Filtrar estrictamente personal administrativo / titular / dirección
   const equipoAdministrativo = useMemo(() => {
     const filtrados = listaEquipo.filter((eq) => {
       const rol = String(eq.rol || '').toLowerCase();
@@ -195,7 +336,8 @@ export default function ModalOrdenCompra({
         rol.includes('titular') ||
         rol.includes('direc') ||
         rol.includes('compra') ||
-        rol.includes('geren')
+        rol.includes('geren') ||
+        rol.includes('finanz')
       );
     });
     return filtrados.length > 0 ? filtrados : listaEquipo;
@@ -214,6 +356,7 @@ export default function ModalOrdenCompra({
   };
 
   const aplicarDatosProveedor = (pr: any) => {
+    setProveedorSelectId(String(pr.id || ''));
     setRazonSocial(pr.nombre || pr.razon_social || '');
     setCuit(pr.cuit || '');
     if (pr.condicion_iva) setCondicionIva(pr.condicion_iva);
@@ -224,8 +367,8 @@ export default function ModalOrdenCompra({
 
   useEffect(() => {
     if (!abierto) return;
+    setSolapaActiva('materiales');
     setInfoLectura(null);
-    setDropAbierto(null);
 
     Promise.all([
       supabase.from('proveedores').select('*').order('nombre', { ascending: true }),
@@ -272,6 +415,7 @@ export default function ModalOrdenCompra({
       setNivelAutorizacion(firmasDet.nivel_autorizacion || NIVELES_AUTORIZACION_MONTO[2]);
       setAutorizadoPor(firmasDet.autorizado_por || 'Alejandro Fego');
 
+      setProveedorSelectId('');
       setRazonSocial(provDet.razon_social || ocEditando.proveedor || '');
       setCuit(provDet.cuit || ocEditando.cuit || '');
       setCondicionIva(provDet.condicion_iva || 'Responsable Inscripto');
@@ -324,6 +468,7 @@ export default function ModalOrdenCompra({
       setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[2]);
       setAutorizadoPor('');
 
+      setProveedorSelectId('');
       setRazonSocial('');
       setCuit('');
       setCondicionIva('Responsable Inscripto');
@@ -358,17 +503,6 @@ export default function ModalOrdenCompra({
     () => proyectos.find((p) => p.codigo === proyectoCodigo),
     [proyectos, proyectoCodigo]
   );
-
-  const proveedoresFiltrados = useMemo(() => {
-    const q = razonSocial.trim().toLowerCase();
-    if (!q) return listaProveedores;
-    const matches = listaProveedores.filter(
-      (p) =>
-        String(p.nombre || '').toLowerCase().includes(q) ||
-        String(p.cuit || '').toLowerCase().includes(q)
-    );
-    return matches.length > 0 ? matches : listaProveedores;
-  }, [listaProveedores, razonSocial]);
 
   const subtotalNetoItems = useMemo(() => {
     return items.reduce((acc, it) => acc + Number(it.subtotal || 0), 0);
@@ -727,6 +861,14 @@ export default function ModalOrdenCompra({
       const itemsValidos = items.filter((it) => it.descripcion.trim().length > 0);
       if (itemsValidos.length === 0) {
         alert('Agregá al menos un material o ítem en la Orden de Compra.');
+        setSolapaActiva('materiales');
+        setCargando(false);
+        return;
+      }
+
+      if (!razonSocial.trim()) {
+        alert('Completá la Razón Social del proveedor en la solapa 2.');
+        setSolapaActiva('condiciones');
         setCargando(false);
         return;
       }
@@ -832,988 +974,778 @@ export default function ModalOrdenCompra({
     }
   };
 
+  const opcionesProyectos: OpcionSelectPortal[] = [
+    { valor: '', etiqueta: 'General del Estudio' },
+    ...proyectos.map((p) => ({
+      valor: p.codigo,
+      etiqueta: `${p.codigo} · ${p.nombre}`,
+      badge: p.estado || 'En Curso',
+    })),
+  ];
+
+  const opcionesProveedoresSelect: OpcionSelectPortal[] = listaProveedores.map((pr) => ({
+    valor: String(pr.id),
+    etiqueta: pr.nombre,
+    subtitulo: [pr.rubro, pr.direccion].filter(Boolean).join(' · '),
+    badge: pr.cuit || undefined,
+  }));
+
+  const opcionesSolicita: OpcionSelectPortal[] = listaEquipo.map((eq) => ({
+    valor: eq.nombre,
+    etiqueta: eq.nombre,
+    subtitulo: eq.rol || 'Equipo MB',
+  }));
+
+  const opcionesAutorizaAdmin: OpcionSelectPortal[] = equipoAdministrativo.map((eq) => ({
+    valor: eq.nombre,
+    etiqueta: eq.nombre,
+    subtitulo: eq.rol || 'Administración',
+  }));
+
   return (
     <>
       {createPortal(
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
-          <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
-            {/* ENCABEZADO */}
-            <div className="px-6 pt-5 pb-4 border-b border-gray-800/80 flex flex-wrap justify-between items-center gap-3">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-lg font-extrabold text-white">
-                    {ocEditando ? `Editar Orden de Compra · ${nroOc}` : 'Nueva Orden de Compra'}
-                  </h2>
-                  <span className="px-2.5 py-0.5 rounded-md bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] text-xs font-extrabold">
-                    {nroOc}
-                  </span>
+          <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            {/* ENCABEZADO + NAVEGACIÓN POR 2 SOLAPAS */}
+            <div className="px-6 pt-5 pb-3 border-b border-gray-800 space-y-3 bg-[#141414]">
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-lg font-extrabold text-white">
+                      {ocEditando ? `Editar Orden de Compra · ${nroOc}` : 'Nueva Orden de Compra'}
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] text-xs font-extrabold">
+                      {nroOc}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#D4EE36]/15 border border-[#D4EE36]/40 text-[#D4EE36] text-xs font-extrabold">
+                      Total: {moneda} $ {numATextoArg(totalOrdenCompra)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Completá los materiales en la Solapa 1 y los datos del proveedor, condiciones y firmas en la Solapa 2
+                  </p>
                 </div>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Subí un presupuesto para autocompletar materiales e impuestos, o cargalos manualmente
-                </p>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={imprimirOrdenCompraPdf}
+                    className="px-3 py-2 rounded-xl bg-[#222] hover:bg-gray-800 border border-gray-700 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#EAB308]" /> Imprimir / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-8 h-8 rounded-full bg-[#222] hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              {/* SELECTOR DE 2 SOLAPAS */}
+              <div className="grid grid-cols-2 gap-2 bg-[#1C1C1C] p-1 rounded-xl border border-gray-800">
                 <button
                   type="button"
-                  onClick={imprimirOrdenCompraPdf}
-                  className="px-3 py-2 rounded-xl bg-[#222] hover:bg-gray-800 border border-gray-700 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setSolapaActiva('materiales')}
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    solapaActiva === 'materiales'
+                      ? 'bg-[#EAB308] text-black shadow'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
                 >
-                  <Printer className="w-3.5 h-3.5 text-[#EAB308]" /> Imprimir / PDF
+                  <Package className="w-4 h-4" />
+                  1. Presupuesto, Materiales e Impuestos ({items.length})
                 </button>
+
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-[#222] hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  onClick={() => setSolapaActiva('condiciones')}
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    solapaActiva === 'condiciones'
+                      ? 'bg-[#EAB308] text-black shadow'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
                 >
-                  <X className="w-4 h-4" />
+                  <FileCheck className="w-4 h-4" />
+                  2. Obra, Proveedor, Condiciones y Firmas
                 </button>
               </div>
             </div>
 
-            <form
-              ref={refForm}
-              onSubmit={guardarOrdenCompra}
-              className="px-6 py-5 overflow-y-auto space-y-5"
-            >
-              {/* 1. CARGA DE PRESUPUESTO AUTOMÁTICA */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap justify-between items-center gap-2">
-                  <div>
-                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                      <FileSpreadsheet className="w-4 h-4 text-[#D4EE36]" />
-                      Cargar Presupuesto del Proveedor (Autocompletado de Materiales e Impuestos)
-                    </div>
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Subí el presupuesto en PDF o foto para extraer renglones, cantidades, precios, IVA y percepciones, o completalos manualmente abajo.
-                    </p>
-                  </div>
+            <form onSubmit={guardarOrdenCompra} className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              {/* ===================================================================== */}
+              {/* SOLAPA 1: PRESUPUESTO, MATERIALES E IMPUESTOS                         */}
+              {/* ===================================================================== */}
+              {solapaActiva === 'materiales' && (
+                <>
+                  {/* CARGA DE PRESUPUESTO AUTOMÁTICA */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-2.5">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                          <FileSpreadsheet className="w-4 h-4 text-[#D4EE36]" />
+                          Cargar Presupuesto del Proveedor (Autocompletado)
+                        </div>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Subí PDF o imagen para extraer renglones, precios, IVA y proveedor, o cargalos manualmente abajo.
+                        </p>
+                      </div>
 
-                  {archivoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setVisorPrevio(true)}
-                      className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> Ver presupuesto
-                    </button>
-                  )}
-                </div>
-
-                <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[#141414]">
-                  {analizandoPresupuesto ? (
-                    <Loader2 className="w-6 h-6 text-[#D4EE36] animate-spin mb-1" />
-                  ) : (
-                    <Upload className="w-6 h-6 text-[#D4EE36] mb-1" />
-                  )}
-                  <span className="text-xs font-extrabold text-[#D4EE36]">
-                    {analizandoPresupuesto
-                      ? 'Leyendo presupuesto y extrayendo materiales...'
-                      : 'Seleccionar presupuesto (PDF o Imagen JPG/PNG)'}
-                  </span>
-                  <span className="text-[11px] text-gray-400 mt-0.5">
-                    {archivoNombre
-                      ? `Archivo cargado: ${archivoNombre}`
-                      : 'Si el proveedor no envió presupuesto físico, omití este paso y cargá los ítems abajo'}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".pdf,image/*"
-                    onChange={procesarPresupuestoSubido}
-                    className="hidden"
-                  />
-                </label>
-
-                {infoLectura && (
-                  <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl px-3.5 py-2 text-xs text-emerald-300 flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 flex-shrink-0" />
-                    <span>{infoLectura}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* 2. PROYECTO / OBRA + NRO OC + FECHA + ESTADO */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 relative z-50">
-                <div className="md:col-span-5 relative">
-                  <label className="block text-xs font-bold text-gray-200 mb-1.5">
-                    Proyecto / Obra Destino <span className="text-[#EAB308]">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDropAbierto((prev) => (prev === 'proyecto' ? null : 'proyecto'))
-                    }
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-left flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="text-xs font-extrabold text-white truncate">
-                      {proyectoSeleccionado
-                        ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
-                        : 'General del Estudio'}
-                    </span>
-                    <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                  </button>
-
-                  {dropAbierto === 'proyecto' && (
-                    <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-1.5 z-[210] max-h-56 overflow-y-auto">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProyectoCodigo('');
-                          setDropAbierto(null);
-                        }}
-                        className="w-full px-4 py-2 text-left text-xs text-gray-300 hover:bg-white/5 cursor-pointer"
-                      >
-                        General del Estudio
-                      </button>
-                      {proyectos.map((p) => (
+                      {archivoUrl && (
                         <button
-                          key={p.codigo}
                           type="button"
-                          onClick={() => {
-                            setProyectoCodigo(p.codigo);
-                            if (p.ubicacion && !lugarEntrega) {
-                              setLugarEntrega(p.ubicacion);
-                            }
-                            setDropAbierto(null);
-                          }}
-                          className="w-full px-4 py-2 text-left text-xs hover:bg-white/5 cursor-pointer"
+                          onClick={() => setVisorPrevio(true)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <span className="font-extrabold text-[#D4EE36] mr-2">{p.codigo}</span>
-                          <span className="font-bold text-white">{p.nombre}</span>
+                          <Eye className="w-3.5 h-3.5" /> Ver presupuesto
                         </button>
-                      ))}
+                      )}
                     </div>
-                  )}
-                </div>
 
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-gray-200 mb-1.5">N° Orden</label>
-                  <input
-                    type="text"
-                    required
-                    value={nroOc}
-                    onChange={(e) => setNroOc(e.target.value)}
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3 py-2.5 text-xs font-extrabold text-[#EAB308]"
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-gray-200 mb-1.5">Fecha</label>
-                  <input
-                    type="date"
-                    value={fecha}
-                    onChange={(e) => setFecha(e.target.value)}
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-2.5 py-2.5 text-xs text-white [color-scheme:dark]"
-                  />
-                </div>
-
-                <div className="md:col-span-3 relative">
-                  <label className="block text-xs font-bold text-gray-200 mb-1.5">Estado OC</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDropAbierto((prev) => (prev === 'estado' ? null : 'estado'))
-                    }
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="truncate">{estadoOc}</span>
-                    <ChevronDown className="w-4 h-4 text-gray-400" />
-                  </button>
-                  {dropAbierto === 'estado' && (
-                    <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-1.5 z-[210]">
-                      {ESTADOS_OC.map((est) => (
-                        <button
-                          key={est}
-                          type="button"
-                          onClick={() => {
-                            setEstadoOc(est);
-                            setDropAbierto(null);
-                          }}
-                          className="w-full px-4 py-2 text-left text-xs font-bold text-white hover:bg-white/5 cursor-pointer"
-                        >
-                          {est}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 3. FICHA COMPLETA DEL PROVEEDOR */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-40">
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <Building2 className="w-4 h-4 text-[#EAB308]" />
-                  Datos del Proveedor (Autocompletado desde directorio o editable)
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                  <div className="md:col-span-6 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Razón Social <span className="text-[#EAB308]">*</span>
+                    <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-3.5 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[#141414]">
+                      {analizandoPresupuesto ? (
+                        <Loader2 className="w-5 h-5 text-[#D4EE36] animate-spin mb-1" />
+                      ) : (
+                        <Upload className="w-5 h-5 text-[#D4EE36] mb-1" />
+                      )}
+                      <span className="text-xs font-extrabold text-[#D4EE36]">
+                        {analizandoPresupuesto
+                          ? 'Leyendo presupuesto y extrayendo materiales...'
+                          : 'Seleccionar presupuesto (PDF o Imagen JPG/PNG)'}
+                      </span>
+                      <span className="text-[11px] text-gray-400 mt-0.5">
+                        {archivoNombre
+                          ? `Archivo cargado: ${archivoNombre}`
+                          : 'Omití este paso si el proveedor no envió presupuesto físico'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".pdf,image/*"
+                        onChange={procesarPresupuestoSubido}
+                        className="hidden"
+                      />
                     </label>
-                    <div className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+
+                    {infoLectura && (
+                      <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl px-3.5 py-2 text-xs text-emerald-300 flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 flex-shrink-0" />
+                        <span>{infoLectura}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* TABLA DE MATERIALES */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white">
+                        Detalle de Materiales y Precios ({items.length})
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="w-40">
+                          <SelectPortalOscuro
+                            valor={moneda}
+                            opciones={[
+                              { valor: 'ARS', etiqueta: 'Moneda: ARS ($)' },
+                              { valor: 'USD', etiqueta: 'Moneda: USD (U$S)' },
+                            ]}
+                            onChange={(v) => setMoneda(v as 'ARS' | 'USD')}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={agregarRenglon}
+                          className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Agregar material
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto max-h-60 overflow-y-auto">
+                      <table className="w-full text-left border-collapse min-w-[640px]">
+                        <thead className="sticky top-0 bg-[#1C1C1C] z-10">
+                          <tr className="border-b border-gray-800 text-[10px] font-bold uppercase text-gray-400">
+                            <th className="py-2 px-1.5 w-20">CANT.</th>
+                            <th className="py-2 px-1.5 w-20">UNIDAD</th>
+                            <th className="py-2 px-1.5">MATERIAL / DESCRIPCIÓN</th>
+                            <th className="py-2 px-1.5 w-32 text-right">PRECIO UNIT.</th>
+                            <th className="py-2 px-1.5 w-32 text-right">SUBTOTAL</th>
+                            <th className="py-2 px-1 w-8"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-800/70 text-xs">
+                          {items.map((it) => (
+                            <tr key={it.id}>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={it.cantidad || ''}
+                                  onChange={(e) =>
+                                    actualizarRenglon(
+                                      it.id,
+                                      'cantidad',
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs font-bold text-white text-center"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="text"
+                                  value={it.unidad}
+                                  onChange={(e) =>
+                                    actualizarRenglon(it.id, 'unidad', e.target.value)
+                                  }
+                                  placeholder="C/U"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 text-center"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="text"
+                                  value={it.descripcion}
+                                  onChange={(e) =>
+                                    actualizarRenglon(it.id, 'descripcion', e.target.value)
+                                  }
+                                  placeholder="Ej. CAM-7604 MODULO TOMA C/TIERRA"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={it.precioUnitario || ''}
+                                  onChange={(e) =>
+                                    actualizarRenglon(
+                                      it.id,
+                                      'precioUnitario',
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs font-bold text-white text-right"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 text-right font-extrabold text-[#EAB308]">
+                                {moneda} ${numATextoArg(it.subtotal)}
+                              </td>
+                              <td className="py-1.5 px-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => eliminarRenglon(it.id)}
+                                  className="p-1 text-gray-400 hover:text-rose-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* IMPUESTOS, IVA Y RETENCIONES */}
+                    <div className="pt-3 border-t border-gray-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-gray-200 flex items-center gap-1.5">
+                          <Receipt className="w-3.5 h-3.5 text-[#EAB308]" />
+                          Impuestos, IVA y Retenciones (opcional)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setImpuestos((prev) => ({
+                              ...prev,
+                              iva21: Math.round(subtotalNetoItems * 0.21 * 100) / 100,
+                            }))
+                          }
+                          className="text-[11px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
+                        >
+                          Calcular IVA 21% automático
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            I.V.A. 21%
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iva21 || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iva21: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            I.V.A. 10,5%
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iva105 || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iva105: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Percepciones IIBB
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iibb || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iibb: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Retenciones / Perc. IVA
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.retenciones || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                retenciones: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Otros Impuestos
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.otrosImpuestos || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                otrosImpuestos: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* ===================================================================== */}
+              {/* SOLAPA 2: OBRA, PROVEEDOR, CONDICIONES COMERCIALES Y FIRMAS           */}
+              {/* ===================================================================== */}
+              {solapaActiva === 'condiciones' && (
+                <>
+                  {/* PROYECTO / OBRA + NRO OC + FECHA + ESTADO */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-5">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">
+                        Proyecto / Obra Destino <span className="text-[#EAB308]">*</span>
+                      </label>
+                      <SelectPortalOscuro
+                        valor={proyectoCodigo}
+                        opciones={opcionesProyectos}
+                        accentColor="gold"
+                        onChange={(cod) => {
+                          setProyectoCodigo(cod);
+                          const p = proyectos.find((x) => x.codigo === cod);
+                          if (p?.ubicacion && !lugarEntrega) {
+                            setLugarEntrega(p.ubicacion);
+                          }
+                        }}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">N° Orden</label>
                       <input
                         type="text"
                         required
-                        value={razonSocial}
-                        onFocus={() => setDropAbierto('proveedor')}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setRazonSocial(val);
-                          setDropAbierto('proveedor');
-                          const exacto = listaProveedores.find(
-                            (p) => String(p.nombre || '').toLowerCase() === val.trim().toLowerCase()
-                          );
-                          if (exacto) aplicarDatosProveedor(exacto);
-                        }}
-                        placeholder="Seleccioná o escribí Razón Social..."
-                        className="w-full bg-transparent text-xs font-semibold text-white outline-none"
+                        value={nroOc}
+                        onChange={(e) => setNroOc(e.target.value)}
+                        className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3 py-2 text-xs font-extrabold text-[#EAB308]"
                       />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDropAbierto((prev) => (prev === 'proveedor' ? null : 'proveedor'))
-                        }
-                        className="text-gray-400 hover:text-white cursor-pointer"
-                      >
-                        <ChevronDown className="w-4 h-4" />
-                      </button>
                     </div>
 
-                    {dropAbierto === 'proveedor' && (
-                      <div className="absolute left-0 right-0 mt-1.5 bg-[#181818] border border-gray-700 rounded-2xl shadow-2xl py-1.5 z-[210] max-h-56 overflow-y-auto">
-                        {proveedoresFiltrados.length === 0 ? (
-                          <div className="px-4 py-2.5 text-xs text-gray-400">
-                            Sin coincidencias; se guardará con los datos ingresados.
-                          </div>
-                        ) : (
-                          proveedoresFiltrados.map((pr) => (
-                            <button
-                              key={pr.id}
-                              type="button"
-                              onClick={() => {
-                                aplicarDatosProveedor(pr);
-                                setDropAbierto(null);
-                              }}
-                              className="w-full px-4 py-2 text-left hover:bg-white/5 cursor-pointer flex items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-xs font-extrabold text-white truncate">
-                                  {pr.nombre}
-                                </div>
-                                <div className="text-[10px] text-gray-400 truncate">
-                                  {pr.rubro || 'Proveedor'} {pr.direccion ? `· ${pr.direccion}` : ''}
-                                </div>
-                              </div>
-                              <span className="text-[11px] text-[#EAB308] font-bold flex-shrink-0">
-                                {pr.cuit || ''}
-                              </span>
-                            </button>
-                          ))
-                        )}
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">Fecha</label>
+                      <input
+                        type="date"
+                        value={fecha}
+                        onChange={(e) => setFecha(e.target.value)}
+                        className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-2.5 py-2 text-xs text-white [color-scheme:dark]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">Estado OC</label>
+                      <SelectPortalOscuro
+                        valor={estadoOc}
+                        opciones={ESTADOS_OC.map((e) => ({ valor: e, etiqueta: e }))}
+                        onChange={setEstadoOc}
+                      />
+                    </div>
+                  </div>
+
+                  {/* FICHA COMPLETA DEL PROVEEDOR */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4 text-[#EAB308]" />
+                        Datos del Proveedor
                       </div>
-                    )}
-                  </div>
 
-                  <div className="md:col-span-3">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">CUIT</label>
-                    <input
-                      type="text"
-                      value={cuit}
-                      onChange={(e) => setCuit(e.target.value)}
-                      placeholder="30-XXXXXXXX-X"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-3 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Cond. IVA
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setDropAbierto((prev) => (prev === 'iva' ? null : 'iva'))}
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="truncate">{condicionIva}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-                    </button>
-                    {dropAbierto === 'iva' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
-                        {CONDICIONES_IVA.map((iva) => (
-                          <button
-                            key={iva}
-                            type="button"
-                            onClick={() => {
-                              setCondicionIva(iva);
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
-                          >
-                            {iva}
-                          </button>
-                        ))}
+                      <div className="w-64">
+                        <SelectPortalOscuro
+                          valor={proveedorSelectId}
+                          placeholder="Autocompletar desde directorio..."
+                          opciones={opcionesProveedoresSelect}
+                          accentColor="lime"
+                          onChange={(idSel) => {
+                            const encontrado = listaProveedores.find(
+                              (p) => String(p.id) === String(idSel)
+                            );
+                            if (encontrado) aplicarDatosProveedor(encontrado);
+                          }}
+                        />
                       </div>
-                    )}
-                  </div>
-
-                  <div className="md:col-span-5">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Domicilio
-                    </label>
-                    <input
-                      type="text"
-                      value={domicilio}
-                      onChange={(e) => setDomicilio(e.target.value)}
-                      placeholder="Dirección comercial / depósito"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-4">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">E-mail</label>
-                    <input
-                      type="email"
-                      value={emailProveedor}
-                      onChange={(e) => setEmailProveedor(e.target.value)}
-                      placeholder="ventas@proveedor.com"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-3">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Contacto / Tel.
-                    </label>
-                    <input
-                      type="text"
-                      value={contactoProveedor}
-                      onChange={(e) => setContactoProveedor(e.target.value)}
-                      placeholder="Nombre / Teléfono"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 4. DETALLE DE MATERIALES / ÍTEMS DE LA ORDEN DE COMPRA */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-30">
-                <div className="flex flex-wrap justify-between items-center gap-2">
-                  <div className="text-xs font-extrabold text-white">
-                    Detalle de Materiales y Precios ({items.length})
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={moneda}
-                      onChange={(e) => setMoneda(e.target.value as 'ARS' | 'USD')}
-                      className="bg-[#141414] border border-gray-700 rounded-xl px-2.5 py-1.5 text-xs font-extrabold text-white cursor-pointer"
-                    >
-                      <option value="ARS">Moneda: ARS ($)</option>
-                      <option value="USD">Moneda: USD (U$S)</option>
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={agregarRenglon}
-                      className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-3 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Agregar material
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[640px]">
-                    <thead>
-                      <tr className="border-b border-gray-800 text-[10px] font-bold uppercase text-gray-400">
-                        <th className="py-2 px-1.5 w-20">CANT.</th>
-                        <th className="py-2 px-1.5 w-20">UNIDAD</th>
-                        <th className="py-2 px-1.5">MATERIAL / DESCRIPCIÓN</th>
-                        <th className="py-2 px-1.5 w-32 text-right">PRECIO UNIT.</th>
-                        <th className="py-2 px-1.5 w-32 text-right">SUBTOTAL</th>
-                        <th className="py-2 px-1 w-8"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-800/70 text-xs">
-                      {items.map((it) => (
-                        <tr key={it.id}>
-                          <td className="py-1.5 px-1">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={it.cantidad || ''}
-                              onChange={(e) =>
-                                actualizarRenglon(it.id, 'cantidad', parseFloat(e.target.value) || 0)
-                              }
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs font-bold text-white text-center"
-                            />
-                          </td>
-                          <td className="py-1.5 px-1">
-                            <input
-                              type="text"
-                              value={it.unidad}
-                              onChange={(e) => actualizarRenglon(it.id, 'unidad', e.target.value)}
-                              placeholder="C/U / MTS"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 text-center"
-                            />
-                          </td>
-                          <td className="py-1.5 px-1">
-                            <input
-                              type="text"
-                              required
-                              value={it.descripcion}
-                              onChange={(e) =>
-                                actualizarRenglon(it.id, 'descripcion', e.target.value)
-                              }
-                              placeholder="Ej. CAM-7604 MODULO TOMA C/TIERRA"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
-                            />
-                          </td>
-                          <td className="py-1.5 px-1">
-                            <input
-                              type="number"
-                              step="any"
-                              min="0"
-                              value={it.precioUnitario || ''}
-                              onChange={(e) =>
-                                actualizarRenglon(
-                                  it.id,
-                                  'precioUnitario',
-                                  parseFloat(e.target.value) || 0
-                                )
-                              }
-                              placeholder="0.00"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs font-bold text-white text-right"
-                            />
-                          </td>
-                          <td className="py-1.5 px-1.5 text-right font-extrabold text-[#EAB308]">
-                            {moneda} ${numATextoArg(it.subtotal)}
-                          </td>
-                          <td className="py-1.5 px-1 text-center">
-                            <button
-                              type="button"
-                              onClick={() => eliminarRenglon(it.id)}
-                              className="p-1 text-gray-400 hover:text-rose-400 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* IMPUESTOS, PERCEPCIONES Y RETENCIONES */}
-                <div className="pt-3 border-t border-gray-800 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-gray-200 flex items-center gap-1.5">
-                      <Receipt className="w-3.5 h-3.5 text-[#EAB308]" />
-                      Impuestos, IVA y Retenciones (opcional)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setImpuestos((prev) => ({
-                          ...prev,
-                          iva21: Math.round(subtotalNetoItems * 0.21 * 100) / 100,
-                        }))
-                      }
-                      className="text-[11px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
-                    >
-                      Calcular IVA 21% automático
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
-                        I.V.A. 21%
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={impuestos.iva21 || ''}
-                        onChange={(e) =>
-                          setImpuestos((prev) => ({
-                            ...prev,
-                            iva21: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
-                      />
                     </div>
 
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
-                        I.V.A. 10,5%
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={impuestos.iva105 || ''}
-                        onChange={(e) =>
-                          setImpuestos((prev) => ({
-                            ...prev,
-                            iva105: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
-                      />
-                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Razón Social <span className="text-[#EAB308]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={razonSocial}
+                          onChange={(e) => setRazonSocial(e.target.value)}
+                          placeholder="Nombre o Razón Social del proveedor"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
-                        Percepciones IIBB
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={impuestos.iibb || ''}
-                        onChange={(e) =>
-                          setImpuestos((prev) => ({
-                            ...prev,
-                            iibb: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
-                      />
-                    </div>
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">CUIT</label>
+                        <input
+                          type="text"
+                          value={cuit}
+                          onChange={(e) => setCuit(e.target.value)}
+                          placeholder="30-XXXXXXXX-X"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
-                        Retenciones / Perc. IVA
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={impuestos.retenciones || ''}
-                        onChange={(e) =>
-                          setImpuestos((prev) => ({
-                            ...prev,
-                            retenciones: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
-                      />
-                    </div>
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Cond. IVA
+                        </label>
+                        <SelectPortalOscuro
+                          valor={condicionIva}
+                          opciones={CONDICIONES_IVA.map((iva) => ({ valor: iva, etiqueta: iva }))}
+                          onChange={setCondicionIva}
+                        />
+                      </div>
 
-                    <div>
-                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
-                        Otros Impuestos
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        value={impuestos.otrosImpuestos || ''}
-                        onChange={(e) =>
-                          setImpuestos((prev) => ({
-                            ...prev,
-                            otrosImpuestos: parseFloat(e.target.value) || 0,
-                          }))
-                        }
-                        placeholder="0.00"
-                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
-                      />
+                      <div className="md:col-span-5">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Domicilio
+                        </label>
+                        <input
+                          type="text"
+                          value={domicilio}
+                          onChange={(e) => setDomicilio(e.target.value)}
+                          placeholder="Dirección comercial / depósito"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          E-mail
+                        </label>
+                        <input
+                          type="email"
+                          value={emailProveedor}
+                          onChange={(e) => setEmailProveedor(e.target.value)}
+                          placeholder="ventas@proveedor.com"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Contacto / Tel.
+                        </label>
+                        <input
+                          type="text"
+                          value={contactoProveedor}
+                          onChange={(e) => setContactoProveedor(e.target.value)}
+                          placeholder="Nombre / Teléfono"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* RESUMEN DE SUBTOTAL + FLETE + IMPUESTOS + TOTAL */}
-                <div className="pt-3 border-t border-gray-800 flex flex-wrap justify-between items-center gap-3">
-                  <span className="text-[11px] text-gray-400">
-                    No suma como gasto en Finanzas hasta vincularla al cargar la factura de compra.
+                  {/* CONDICIONES COMERCIALES */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-[#EAB308]" />
+                      Condiciones Comerciales
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Forma de Pago Acordada
+                        </label>
+                        <SelectPortalOscuro
+                          valor={formaPago}
+                          opciones={FORMAS_PAGO_OPCIONES.map((fp) => ({ valor: fp, etiqueta: fp }))}
+                          onChange={setFormaPago}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Validez de la Oferta
+                        </label>
+                        <SelectPortalOscuro
+                          valor={validezOferta}
+                          opciones={VALIDEZ_OFERTA_OPCIONES.map((v) => ({ valor: v, etiqueta: v }))}
+                          onChange={setValidezOferta}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Costos de Flete
+                        </label>
+                        <SelectPortalOscuro
+                          valor={modalidadFlete}
+                          opciones={MODALIDADES_FLETE_OPCIONES.map((mf) => ({
+                            valor: mf,
+                            etiqueta: mf,
+                          }))}
+                          onChange={(mf) => {
+                            setModalidadFlete(mf);
+                            if (mf === 'Incluido en el precio (Bonificado)') setCostoFlete(0);
+                          }}
+                        />
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Importe Flete
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={costoFlete || ''}
+                          onChange={(e) => setCostoFlete(parseFloat(e.target.value) || 0)}
+                          placeholder="0.00"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white text-right"
+                        />
+                      </div>
+
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Lugar de Entrega
+                        </label>
+                        <input
+                          type="text"
+                          value={lugarEntrega}
+                          onChange={(e) => setLugarEntrega(e.target.value)}
+                          placeholder="Dirección de obra / depósito destino"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Ref. N° Presupuesto
+                        </label>
+                        <input
+                          type="text"
+                          value={nroPresupuestoRef}
+                          onChange={(e) => setNroPresupuestoRef(e.target.value)}
+                          placeholder="Ej. 10150"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
+                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Enlace Drive
+                        </label>
+                        <input
+                          type="text"
+                          value={archivoUrl.startsWith('data:') ? '' : archivoUrl}
+                          onChange={(e) => setArchivoUrl(e.target.value)}
+                          placeholder={
+                            archivoUrl.startsWith('data:')
+                              ? 'Archivo adjunto ✓'
+                              : 'https://drive.google.com/...'
+                          }
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* FIRMAS DE APROBACIÓN INTERNA */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
+                      Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Solicita la Compra
+                        </label>
+                        <SelectPortalOscuro
+                          valor={solicitadoPor}
+                          placeholder="Seleccionar solicitante..."
+                          opciones={opcionesSolicita}
+                          onChange={setSolicitadoPor}
+                        />
+                      </div>
+
+                      <div className="md:col-span-5">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Nivel de Autorización según Monto
+                        </label>
+                        <SelectPortalOscuro
+                          valor={nivelAutorizacion}
+                          accentColor="lime"
+                          opciones={NIVELES_AUTORIZACION_MONTO.map((niv) => ({
+                            valor: niv,
+                            etiqueta: niv,
+                          }))}
+                          onChange={(niv) => {
+                            setNivelAutorizacion(niv);
+                            if (niv.includes('Alejandro Fego')) {
+                              setAutorizadoPor('Alejandro Fego');
+                            }
+                          }}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Autoriza (Personal Admin.)
+                        </label>
+                        <SelectPortalOscuro
+                          valor={autorizadoPor}
+                          placeholder="Seleccionar administrativo..."
+                          accentColor="gold"
+                          opciones={opcionesAutorizaAdmin}
+                          onChange={setAutorizadoPor}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* PIE FIJO DE ACCIONES Y TOTALES */}
+              <div className="flex flex-wrap justify-between items-center gap-3 pt-3 border-t border-gray-800">
+                <div className="flex items-center gap-4 text-xs">
+                  <span className="text-gray-400">
+                    Neto: <strong className="text-white">{moneda} ${numATextoArg(subtotalNetoItems)}</strong>
                   </span>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="text-right text-xs">
-                      <div className="text-gray-400">
-                        Subtotal Neto:{' '}
-                        <strong className="text-white">
-                          {moneda} ${numATextoArg(subtotalNetoItems)}
-                        </strong>
-                      </div>
-                      {Number(costoFlete || 0) > 0 && (
-                        <div className="text-gray-400">
-                          Flete:{' '}
-                          <strong className="text-gray-200">
-                            {moneda} ${numATextoArg(Number(costoFlete))}
-                          </strong>
-                        </div>
-                      )}
-                      {totalImpuestos > 0 && (
-                        <div className="text-gray-400">
-                          Impuestos:{' '}
-                          <strong className="text-gray-200">
-                            {moneda} ${numATextoArg(totalImpuestos)}
-                          </strong>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="bg-[#141414] border border-[#EAB308]/50 rounded-xl px-4 py-2 text-right">
-                      <span className="text-[10px] font-bold uppercase text-gray-400 mr-2">
-                        TOTAL OC:
-                      </span>
-                      <span className="text-sm font-extrabold text-[#EAB308]">
-                        {moneda} $ {numATextoArg(totalOrdenCompra)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 5. CONDICIONES COMERCIALES ACORDADAS */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-25">
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-[#EAB308]" />
-                  Condiciones Comerciales
+                  {totalImpuestos > 0 && (
+                    <span className="text-gray-400">
+                      Impuestos: <strong className="text-gray-200">{moneda} ${numATextoArg(totalImpuestos)}</strong>
+                    </span>
+                  )}
+                  <span className="text-[#EAB308] font-extrabold">
+                    Total: {moneda} ${numATextoArg(totalOrdenCompra)}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                  <div className="md:col-span-4 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Forma de Pago Acordada
-                    </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+
+                  {solapaActiva === 'materiales' ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'forma_pago' ? null : 'forma_pago'))
-                      }
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                      onClick={() => setSolapaActiva('condiciones')}
+                      className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer"
                     >
-                      <span className="truncate">{formaPago}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                      Siguiente: Proveedor y Firmas →
                     </button>
-                    {dropAbierto === 'forma_pago' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-52 overflow-y-auto">
-                        {FORMAS_PAGO_OPCIONES.map((fp) => (
-                          <button
-                            key={fp}
-                            type="button"
-                            onClick={() => {
-                              setFormaPago(fp);
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
-                          >
-                            {fp}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="md:col-span-3 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Validez de la Oferta
-                    </label>
+                  ) : (
                     <button
-                      type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'validez' ? null : 'validez'))
-                      }
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
+                      type="submit"
+                      disabled={cargando}
+                      className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
                     >
-                      <span className="truncate">{validezOferta}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                      {cargando ? 'Guardando...' : 'Guardar Orden de Compra'}
                     </button>
-                    {dropAbierto === 'validez' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
-                        {VALIDEZ_OFERTA_OPCIONES.map((val) => (
-                          <button
-                            key={val}
-                            type="button"
-                            onClick={() => {
-                              setValidezOferta(val);
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
-                          >
-                            {val}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="md:col-span-3 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Costos de Flete
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setDropAbierto((prev) => (prev === 'flete' ? null : 'flete'))}
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="truncate">{modalidadFlete}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                    </button>
-                    {dropAbierto === 'flete' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
-                        {MODALIDADES_FLETE_OPCIONES.map((mf) => (
-                          <button
-                            key={mf}
-                            type="button"
-                            onClick={() => {
-                              setModalidadFlete(mf);
-                              if (mf === 'Incluido en el precio (Bonificado)') setCostoFlete(0);
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
-                          >
-                            {mf}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Importe Flete
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={costoFlete || ''}
-                      onChange={(e) => setCostoFlete(parseFloat(e.target.value) || 0)}
-                      placeholder="0.00"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white text-right"
-                    />
-                  </div>
-
-                  <div className="md:col-span-6">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Lugar de Entrega
-                    </label>
-                    <input
-                      type="text"
-                      value={lugarEntrega}
-                      onChange={(e) => setLugarEntrega(e.target.value)}
-                      placeholder="Dirección de obra / depósito destino"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-3">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Ref. N° Presupuesto
-                    </label>
-                    <input
-                      type="text"
-                      value={nroPresupuestoRef}
-                      onChange={(e) => setNroPresupuestoRef(e.target.value)}
-                      placeholder="Ej. 10150"
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-3">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
-                      <Link2 className="w-3 h-3 text-[#EAB308]" /> Enlace Drive
-                    </label>
-                    <input
-                      type="text"
-                      value={archivoUrl.startsWith('data:') ? '' : archivoUrl}
-                      onChange={(e) => setArchivoUrl(e.target.value)}
-                      placeholder={
-                        archivoUrl.startsWith('data:')
-                          ? 'Archivo adjunto ✓'
-                          : 'https://drive.google.com/...'
-                      }
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
-
-                  <div className="md:col-span-12">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Notas Adicionales de Entrega / Acopio
-                    </label>
-                    <input
-                      type="text"
-                      value={observacionesComerciales}
-                      onChange={(e) => setObservacionesComerciales(e.target.value)}
-                      placeholder="Horarios de descarga en obra, contacto de recepción, etc."
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-                    />
-                  </div>
+                  )}
                 </div>
-              </div>
-
-              {/* 6. FIRMAS DE APROBACIÓN (SOLICITA Y AUTORIZA PERSONAL ADMINISTRATIVO) */}
-              <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3 relative z-20">
-                <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
-                  Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                  {/* Quién solicita la compra */}
-                  <div className="md:col-span-4 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Solicita la Compra
-                    </label>
-                    <div className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                      <input
-                        type="text"
-                        value={solicitadoPor}
-                        onFocus={() => setDropAbierto('solicita')}
-                        onChange={(e) => setSolicitadoPor(e.target.value)}
-                        placeholder="Responsable que solicita..."
-                        className="w-full bg-transparent text-xs font-semibold text-white outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDropAbierto((prev) => (prev === 'solicita' ? null : 'solicita'))
-                        }
-                        className="text-gray-400 hover:text-white cursor-pointer"
-                      >
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {dropAbierto === 'solicita' && listaEquipo.length > 0 && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-48 overflow-y-auto">
-                        {listaEquipo.map((eq) => (
-                          <button
-                            key={eq.id}
-                            type="button"
-                            onClick={() => {
-                              setSolicitadoPor(eq.nombre);
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-2 text-left hover:bg-white/5 cursor-pointer flex items-center justify-between"
-                          >
-                            <span className="text-xs font-bold text-white">{eq.nombre}</span>
-                            <span className="text-[10px] text-gray-400">{eq.rol || ''}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Nivel de autorización según monto */}
-                  <div className="md:col-span-5 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Nivel de Autorización según Monto
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) =>
-                          prev === 'autoriza_nivel' ? null : 'autoriza_nivel'
-                        )
-                      }
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-[#D4EE36] flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="truncate">{nivelAutorizacion}</span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                    </button>
-
-                    {dropAbierto === 'autoriza_nivel' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210]">
-                        {NIVELES_AUTORIZACION_MONTO.map((niv) => (
-                          <button
-                            key={niv}
-                            type="button"
-                            onClick={() => {
-                              setNivelAutorizacion(niv);
-                              if (niv.includes('Alejandro Fego')) {
-                                setAutorizadoPor('Alejandro Fego');
-                              }
-                              setDropAbierto(null);
-                            }}
-                            className="w-full px-3 py-2 text-left text-xs text-white hover:bg-white/5 cursor-pointer"
-                          >
-                            {niv}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quién autoriza la compra (Personal Administrativo / Titular) */}
-                  <div className="md:col-span-3 relative">
-                    <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                      Autoriza (Personal Admin.)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) =>
-                          prev === 'autoriza_persona' ? null : 'autoriza_persona'
-                        )
-                      }
-                      className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="truncate">
-                        {autorizadoPor || 'Seleccionar administrativo...'}
-                      </span>
-                      <ChevronDown className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                    </button>
-
-                    {dropAbierto === 'autoriza_persona' && (
-                      <div className="absolute left-0 right-0 mt-1 bg-[#181818] border border-gray-700 rounded-xl shadow-2xl py-1 z-[210] max-h-48 overflow-y-auto">
-                        {equipoAdministrativo.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-gray-400">
-                            Sin personal administrativo cargado en Equipo.
-                          </div>
-                        ) : (
-                          equipoAdministrativo.map((eq) => (
-                            <button
-                              key={eq.id}
-                              type="button"
-                              onClick={() => {
-                                setAutorizadoPor(eq.nombre);
-                                setDropAbierto(null);
-                              }}
-                              className="w-full px-3 py-2 text-left hover:bg-white/5 cursor-pointer flex items-center justify-between gap-2"
-                            >
-                              <span className="text-xs font-bold text-white truncate">
-                                {eq.nombre}
-                              </span>
-                              <span className="text-[10px] text-[#EAB308] flex-shrink-0">
-                                {eq.rol || ''}
-                              </span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* PIE DE ACCIONES */}
-              <div className="flex justify-end items-center gap-2 pt-3 border-t border-gray-800">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={cargando}
-                  className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                >
-                  {cargando ? 'Guardando...' : 'Guardar Orden de Compra'}
-                </button>
               </div>
             </form>
           </div>
