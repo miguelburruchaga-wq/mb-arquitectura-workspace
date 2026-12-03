@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import {
   extraerItemsPresupuestoPdf,
   ItemPresupuestoDetectado,
+  ImpuestosPresupuestoDetectados,
 } from '@/lib/leerFacturaPdf';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
 import {
@@ -21,25 +22,8 @@ import {
   FileSpreadsheet,
   Eye,
   Link2,
+  Receipt,
 } from 'lucide-react';
-
-function formatearMilesDecimales(valorCrudo: string): string {
-  const limpio = valorCrudo.replace(/[^\d,]/g, '');
-  if (!limpio) return '';
-  const partes = limpio.split(',');
-  const enteros = partes[0].replace(/^0+(?=\d)/, '');
-  const conPuntos = enteros.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  if (partes.length > 1) return `${conPuntos || '0'},${partes[1].slice(0, 2)}`;
-  return conPuntos;
-}
-
-function parsearNum(valor: string | number): number {
-  if (typeof valor === 'number') return valor;
-  const s = String(valor || '').trim();
-  if (!s) return 0;
-  const normalizado = s.replace(/\./g, '').replace(',', '.');
-  return parseFloat(normalizado) || 0;
-}
 
 function numATextoArg(n: number): string {
   if (!n) return '0,00';
@@ -89,7 +73,6 @@ export default function ModalOrdenCompra({
 
   const hoy = new Date().toISOString().split('T')[0];
 
-  // Datos generales de la OC
   const [nroOc, setNroOc] = useState('');
   const [fecha, setFecha] = useState(hoy);
   const [proyectoCodigo, setProyectoCodigo] = useState('');
@@ -112,12 +95,21 @@ export default function ModalOrdenCompra({
     {
       id: 'init-1',
       cantidad: 1,
-      unidad: 'un',
+      unidad: 'C/U',
       descripcion: '',
       precioUnitario: 0,
       subtotal: 0,
     },
   ]);
+
+  // Impuestos y percepciones
+  const [impuestos, setImpuestos] = useState<ImpuestosPresupuestoDetectados>({
+    iva21: 0,
+    iva105: 0,
+    iibb: 0,
+    retenciones: 0,
+    otrosImpuestos: 0,
+  });
 
   // Presupuesto adjunto
   const [archivoUrl, setArchivoUrl] = useState('');
@@ -163,7 +155,6 @@ export default function ModalOrdenCompra({
     setInfoLectura(null);
     setDropAbierto(null);
 
-    // Traer todos los campos disponibles del proveedor desde Supabase
     supabase
       .from('proveedores')
       .select('*')
@@ -177,6 +168,7 @@ export default function ModalOrdenCompra({
     if (ocEditando) {
       const det = ocEditando.detalle_oc || {};
       const provDet = det.proveedor_datos || {};
+      const impDet = det.impuestos || {};
       setNroOc(ocEditando.nro_orden || generarSiguienteCodigoOc());
       setFecha(ocEditando.fecha || hoy);
       setProyectoCodigo(ocEditando.proyecto_codigo || '');
@@ -193,6 +185,14 @@ export default function ModalOrdenCompra({
       setEmailProveedor(provDet.email || '');
       setContactoProveedor(provDet.contacto || '');
 
+      setImpuestos({
+        iva21: Number(impDet.iva21 || 0),
+        iva105: Number(impDet.iva105 || 0),
+        iibb: Number(impDet.iibb || 0),
+        retenciones: Number(impDet.retenciones || 0),
+        otrosImpuestos: Number(impDet.otrosImpuestos || 0),
+      });
+
       if (Array.isArray(det.items) && det.items.length > 0) {
         setItems(det.items);
       } else {
@@ -200,7 +200,7 @@ export default function ModalOrdenCompra({
           {
             id: 'edit-1',
             cantidad: 1,
-            unidad: 'un',
+            unidad: 'C/U',
             descripcion: ocEditando.concepto || '',
             precioUnitario: Number(ocEditando.importe || 0),
             subtotal: Number(ocEditando.importe || 0),
@@ -227,11 +227,19 @@ export default function ModalOrdenCompra({
       setEmailProveedor('');
       setContactoProveedor('');
 
+      setImpuestos({
+        iva21: 0,
+        iva105: 0,
+        iibb: 0,
+        retenciones: 0,
+        otrosImpuestos: 0,
+      });
+
       setItems([
         {
           id: `new-${Date.now()}`,
           cantidad: 1,
-          unidad: 'un',
+          unidad: 'C/U',
           descripcion: '',
           precioUnitario: 0,
           subtotal: 0,
@@ -258,9 +266,23 @@ export default function ModalOrdenCompra({
     return matches.length > 0 ? matches : listaProveedores;
   }, [listaProveedores, razonSocial]);
 
-  const totalOrdenCompra = useMemo(() => {
+  const subtotalNetoItems = useMemo(() => {
     return items.reduce((acc, it) => acc + Number(it.subtotal || 0), 0);
   }, [items]);
+
+  const totalImpuestos = useMemo(() => {
+    return (
+      Number(impuestos.iva21 || 0) +
+      Number(impuestos.iva105 || 0) +
+      Number(impuestos.iibb || 0) +
+      Number(impuestos.retenciones || 0) +
+      Number(impuestos.otrosImpuestos || 0)
+    );
+  }, [impuestos]);
+
+  const totalOrdenCompra = useMemo(() => {
+    return Math.round((subtotalNetoItems + totalImpuestos) * 100) / 100;
+  }, [subtotalNetoItems, totalImpuestos]);
 
   if (!abierto || !montado) return null;
 
@@ -270,7 +292,7 @@ export default function ModalOrdenCompra({
       {
         id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         cantidad: 1,
-        unidad: 'un',
+        unidad: 'C/U',
         descripcion: '',
         precioUnitario: 0,
         subtotal: 0,
@@ -306,7 +328,6 @@ export default function ModalOrdenCompra({
     setInfoLectura(null);
 
     try {
-      // Guardar archivo en Storage (si falla, respaldo DataURL)
       const ruta = `ordenes_compra/${Date.now()}_${file.name.replace(/\s+/g, '_')}`;
       const { error } = await supabase.storage
         .from('documentos')
@@ -322,7 +343,6 @@ export default function ModalOrdenCompra({
       }
       setArchivoNombre(file.name);
 
-      // Extraer materiales, cantidades, importes y cabecera del presupuesto
       const resultado = await extraerItemsPresupuestoPdf(file);
       const resumenDetectado: string[] = [];
 
@@ -373,6 +393,18 @@ export default function ModalOrdenCompra({
         resumenDetectado.push(`${resultado.items.length} materiales cargados`);
       }
 
+      if (resultado.impuestos) {
+        setImpuestos(resultado.impuestos);
+        const sumaImp =
+          resultado.impuestos.iva21 +
+          resultado.impuestos.iva105 +
+          resultado.impuestos.iibb +
+          resultado.impuestos.retenciones;
+        if (sumaImp > 0) {
+          resumenDetectado.push(`Impuestos detectados ($${numATextoArg(sumaImp)})`);
+        }
+      }
+
       if (resumenDetectado.length > 0) {
         setInfoLectura(`Presupuesto procesado: ${resumenDetectado.join(' · ')}`);
       } else {
@@ -394,18 +426,44 @@ export default function ModalOrdenCompra({
       .map(
         (it, idx) => `
         <tr>
-          <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:center;">${idx + 1}</td>
-          <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:center;font-weight:700;">${
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:center;color:#6b7280;">${
+            idx + 1
+          }</td>
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;font-weight:700;">${
             it.cantidad
-          } ${it.unidad}</td>
-          <td style="border:1px solid #d1d5db;padding:6px 8px;">${it.descripcion}</td>
-          <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:right;">${moneda} $ ${numATextoArg(
-          it.precioUnitario
-        )}</td>
-          <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:right;font-weight:700;">${moneda} $ ${numATextoArg(
-          it.subtotal
-        )}</td>
+          }</td>
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 6px;">${it.descripcion}</td>
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:center;color:#374151;">${
+            it.unidad
+          }</td>
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;">${numATextoArg(
+            it.precioUnitario
+          )}</td>
+          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;font-weight:700;">${numATextoArg(
+            it.subtotal
+          )}</td>
         </tr>
+      `
+      )
+      .join('');
+
+    const filasImpuestosHtml = [
+      { label: 'Subtotal Neto', val: subtotalNetoItems, siempre: true },
+      { label: 'I.V.A. 21 %', val: impuestos.iva21, siempre: false },
+      { label: 'I.V.A. 10,5 %', val: impuestos.iva105, siempre: false },
+      { label: 'Percepciones IIBB', val: impuestos.iibb, siempre: false },
+      { label: 'Retenciones / Otros Impuestos', val: impuestos.retenciones, siempre: false },
+      { label: 'Otros Conceptos Impositivos', val: impuestos.otrosImpuestos, siempre: false },
+    ]
+      .filter((f) => f.siempre || Number(f.val || 0) > 0)
+      .map(
+        (f) => `
+        <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:10px;">
+          <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${f.label}</span>
+          <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${moneda} $ ${numATextoArg(
+          Number(f.val || 0)
+        )}</span>
+        </div>
       `
       )
       .join('');
@@ -415,27 +473,39 @@ export default function ModalOrdenCompra({
         <head>
           <title>Orden de Compra ${nroOc} · MB Arquitectura SA</title>
           <style>
-            @page { size: A4; margin: 14mm; }
-            body { font-family: Arial, sans-serif; color: #111827; font-size: 11px; }
-            table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+            @page { size: A4; margin: 10mm 12mm; }
+            body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 9.5px; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            table { width: 100%; border-collapse: collapse; margin-top: 8px; }
           </style>
         </head>
         <body>
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:10px;">
-            <div>
-              <h1 style="margin:0;font-size:20px;letter-spacing:0.5px;">ORDEN DE COMPRA</h1>
-              <p style="margin:3px 0 0;font-size:12px;font-weight:700;">MB Arquitectura SA</p>
-              <p style="margin:2px 0 0;font-size:10px;color:#4b5563;">CUIT: 30-71624594-9 · Buenos Aires, Argentina</p>
+          <!-- ENCABEZADO CON LOGO MB ARQUITECTURA Y DETALLES EN AMARILLO -->
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #EAB308;padding-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <!-- Logo MB Arquitectura -->
+              <div style="width:46px;height:46px;border-radius:10px;background:#121212;border:2px solid #EAB308;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;">
+                <span style="color:#EAB308;font-weight:900;font-size:17px;letter-spacing:-0.5px;line-height:1;">MB</span>
+                <span style="color:#ffffff;font-weight:700;font-size:5.5px;letter-spacing:1.2px;margin-top:2px;">ARQ</span>
+              </div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.4px;color:#111827;">ORDEN DE COMPRA</h1>
+                  <span style="background:#FEF08A;border:1px solid #EAB308;color:#713F12;font-size:8px;font-weight:800;padding:1.5px 6px;border-radius:4px;">DOCUMENTO OFICIAL</span>
+                </div>
+                <p style="margin:2px 0 0;font-size:11px;font-weight:800;color:#111827;">MB Arquitectura SA</p>
+                <p style="margin:1px 0 0;font-size:8.5px;color:#4b5563;">CUIT: 30-71624594-9 · Buenos Aires, Argentina</p>
+              </div>
             </div>
-            <div style="text-align:right;">
-              <div style="font-size:16px;font-weight:800;">N° ${nroOc}</div>
-              <div style="margin-top:3px;">Fecha: <strong>${fecha.split('-').reverse().join('/')}</strong></div>
+
+            <div style="text-align:right;background:#FFFBEB;border:1.5px solid #EAB308;border-radius:8px;padding:6px 10px;">
+              <div style="font-size:14px;font-weight:900;color:#111827;">N° ${nroOc}</div>
+              <div style="margin-top:2px;font-size:9px;">Fecha: <strong>${fecha.split('-').reverse().join('/')}</strong></div>
               ${
                 nroPresupuestoRef
-                  ? `<div>Ref. Presupuesto: <strong>${nroPresupuestoRef}</strong></div>`
+                  ? `<div style="font-size:9px;">Ref. Presupuesto: <strong>${nroPresupuestoRef}</strong></div>`
                   : ''
               }
-              <div>Obra: <strong>${
+              <div style="font-size:9px;">Obra: <strong>${
                 proyectoSeleccionado
                   ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
                   : 'General del Estudio'
@@ -443,9 +513,10 @@ export default function ModalOrdenCompra({
             </div>
           </div>
 
-          <div style="margin-top:12px;border:1px solid #d1d5db;border-radius:6px;padding:10px;background:#f9fafb;">
-            <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:#4b5563;margin-bottom:6px;">Datos del Proveedor</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;">
+          <!-- DATOS DEL PROVEEDOR -->
+          <div style="margin-top:8px;border:1px solid #d1d5db;border-left:4px solid #EAB308;border-radius:6px;padding:7px 10px;background:#f9fafb;">
+            <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#854D0E;margin-bottom:4px;letter-spacing:0.5px;">Datos del Proveedor</div>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:2.5px 14px;font-size:9px;">
               <div><strong>Razón Social:</strong> ${razonSocial || '—'}</div>
               <div><strong>CUIT:</strong> ${cuit || '—'}</div>
               <div><strong>Condición IVA:</strong> ${condicionIva || '—'}</div>
@@ -455,41 +526,52 @@ export default function ModalOrdenCompra({
             </div>
           </div>
 
+          <!-- TABLA COMPACTA DE MATERIALES -->
           <table>
             <thead>
-              <tr style="background:#f3f4f6;">
-                <th style="border:1px solid #d1d5db;padding:6px;width:36px;">#</th>
-                <th style="border:1px solid #d1d5db;padding:6px;width:85px;">CANTIDAD</th>
-                <th style="border:1px solid #d1d5db;padding:6px;text-align:left;">DESCRIPCIÓN / MATERIAL</th>
-                <th style="border:1px solid #d1d5db;padding:6px;width:115px;text-align:right;">P. UNITARIO</th>
-                <th style="border:1px solid #d1d5db;padding:6px;width:120px;text-align:right;">SUBTOTAL</th>
+              <tr style="background:#181818;color:#ffffff;font-size:8.5px;">
+                <th style="padding:4.5px 5px;width:26px;text-align:center;border-top-left-radius:5px;">#</th>
+                <th style="padding:4.5px 5px;width:48px;text-align:right;">CANT.</th>
+                <th style="padding:4.5px 6px;text-align:left;">DESCRIPCIÓN / MATERIAL</th>
+                <th style="padding:4.5px 5px;width:48px;text-align:center;">UNIDAD</th>
+                <th style="padding:4.5px 5px;width:82px;text-align:right;">UNIT. (${moneda})</th>
+                <th style="padding:4.5px 5px;width:88px;text-align:right;border-top-right-radius:5px;">TOTAL (${moneda})</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody style="font-size:8.5px;">
               ${filasItems}
             </tbody>
-            <tfoot>
-              <tr style="background:#fef9c3;">
-                <td colspan="4" style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:800;font-size:12px;">TOTAL ORDEN DE COMPRA</td>
-                <td style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:800;font-size:13px;">${moneda} $ ${numATextoArg(
-      totalOrdenCompra
-    )}</td>
-              </tr>
-            </tfoot>
           </table>
 
-          ${
-            condicionesPago || lugarEntrega
-              ? `<div style="margin-top:12px;font-size:10px;color:#374151;">
-                  ${condicionesPago ? `<div><strong>Condiciones de pago / notas:</strong> ${condicionesPago}</div>` : ''}
-                  ${lugarEntrega ? `<div style="margin-top:3px;"><strong>Lugar / Plazo de entrega:</strong> ${lugarEntrega}</div>` : ''}
-                </div>`
-              : ''
-          }
+          <!-- BLOQUE INFERIOR: CONDICIONES + CUADRO DE SUBTOTAL E IMPUESTOS -->
+          <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:16px;">
+            <div style="flex:1;font-size:8.5px;color:#374151;padding-top:4px;">
+              ${
+                condicionesPago
+                  ? `<div><strong>Condiciones de pago / notas:</strong> ${condicionesPago}</div>`
+                  : ''
+              }
+              ${
+                lugarEntrega
+                  ? `<div style="margin-top:3px;"><strong>Lugar / Plazo de entrega:</strong> ${lugarEntrega}</div>`
+                  : ''
+              }
+            </div>
 
-          <div style="margin-top:42px;display:flex;justify-content:space-between;padding:0 30px;">
-            <div style="border-top:1px solid #6b7280;width:200px;text-align:center;padding-top:4px;font-size:10px;">Autorizado por MB Arquitectura SA</div>
-            <div style="border-top:1px solid #6b7280;width:200px;text-align:center;padding-top:4px;font-size:10px;">Conformidad Proveedor</div>
+            <div style="width:260px;border:1.5px solid #181818;border-radius:8px;padding:7px 10px;background:#ffffff;">
+              ${filasImpuestosHtml}
+              <div style="margin-top:5px;padding-top:5px;border-top:2px solid #EAB308;background:#FEF9C3;margin-left:-10px;margin-right:-10px;margin-bottom:-7px;padding-left:10px;padding-right:10px;padding-bottom:6px;border-bottom-left-radius:6px;border-bottom-right-radius:6px;display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:11px;font-weight:900;color:#111827;">TOTAL</span>
+                <span style="font-size:12px;font-weight:900;color:#111827;">${moneda} $ ${numATextoArg(
+      totalOrdenCompra
+    )}</span>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top:34px;display:flex;justify-content:space-between;padding:0 24px;">
+            <div style="border-top:1px solid #6b7280;width:190px;text-align:center;padding-top:4px;font-size:8.5px;color:#374151;">Autorizado por MB Arquitectura SA</div>
+            <div style="border-top:1px solid #6b7280;width:190px;text-align:center;padding-top:4px;font-size:8.5px;color:#374151;">Conformidad Proveedor</div>
           </div>
 
           <script>window.onload = function() { window.print(); };</script>
@@ -538,6 +620,8 @@ export default function ModalOrdenCompra({
           email: emailProveedor.trim() || null,
           contacto: contactoProveedor.trim() || null,
         },
+        impuestos,
+        subtotal_neto: subtotalNetoItems,
         items: itemsValidos,
       };
 
@@ -605,7 +689,7 @@ export default function ModalOrdenCompra({
                   </span>
                 </div>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  Subí un presupuesto para autocompletar materiales o cargalos manualmente
+                  Subí un presupuesto para autocompletar materiales e impuestos, o cargalos manualmente
                 </p>
               </div>
 
@@ -638,10 +722,10 @@ export default function ModalOrdenCompra({
                   <div>
                     <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4 h-4 text-[#D4EE36]" />
-                      Cargar Presupuesto del Proveedor (Autocompletado de Materiales)
+                      Cargar Presupuesto del Proveedor (Autocompletado de Materiales e Impuestos)
                     </div>
                     <p className="text-[11px] text-gray-400 mt-0.5">
-                      Subí el presupuesto en PDF o foto para extraer renglones, cantidades, precios y datos fiscales, o completalos manualmente abajo.
+                      Subí el presupuesto en PDF o foto para extraer renglones, cantidades, precios, IVA y percepciones, o completalos manualmente abajo.
                     </p>
                   </div>
 
@@ -800,7 +884,6 @@ export default function ModalOrdenCompra({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                  {/* Razón Social */}
                   <div className="md:col-span-6 relative">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">
                       Razón Social <span className="text-[#EAB308]">*</span>
@@ -869,7 +952,6 @@ export default function ModalOrdenCompra({
                     )}
                   </div>
 
-                  {/* CUIT */}
                   <div className="md:col-span-3">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">CUIT</label>
                     <input
@@ -881,7 +963,6 @@ export default function ModalOrdenCompra({
                     />
                   </div>
 
-                  {/* Condición IVA */}
                   <div className="md:col-span-3 relative">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">
                       Cond. IVA
@@ -913,7 +994,6 @@ export default function ModalOrdenCompra({
                     )}
                   </div>
 
-                  {/* Domicilio */}
                   <div className="md:col-span-5">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">
                       Domicilio
@@ -927,7 +1007,6 @@ export default function ModalOrdenCompra({
                     />
                   </div>
 
-                  {/* E-mail */}
                   <div className="md:col-span-4">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">E-mail</label>
                     <input
@@ -939,7 +1018,6 @@ export default function ModalOrdenCompra({
                     />
                   </div>
 
-                  {/* Contacto */}
                   <div className="md:col-span-3">
                     <label className="block text-[11px] font-bold text-gray-300 mb-1">
                       Contacto / Tel.
@@ -997,7 +1075,7 @@ export default function ModalOrdenCompra({
                     <tbody className="divide-y divide-gray-800/70 text-xs">
                       {items.map((it) => (
                         <tr key={it.id}>
-                          <td className="py-2 px-1">
+                          <td className="py-1.5 px-1">
                             <input
                               type="number"
                               step="any"
@@ -1006,19 +1084,19 @@ export default function ModalOrdenCompra({
                               onChange={(e) =>
                                 actualizarRenglon(it.id, 'cantidad', parseFloat(e.target.value) || 0)
                               }
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1.5 text-xs font-bold text-white text-center"
+                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs font-bold text-white text-center"
                             />
                           </td>
-                          <td className="py-2 px-1">
+                          <td className="py-1.5 px-1">
                             <input
                               type="text"
                               value={it.unidad}
                               onChange={(e) => actualizarRenglon(it.id, 'unidad', e.target.value)}
-                              placeholder="un / m²"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1.5 text-xs text-gray-200 text-center"
+                              placeholder="C/U / MTS"
+                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 text-center"
                             />
                           </td>
-                          <td className="py-2 px-1">
+                          <td className="py-1.5 px-1">
                             <input
                               type="text"
                               required
@@ -1026,11 +1104,11 @@ export default function ModalOrdenCompra({
                               onChange={(e) =>
                                 actualizarRenglon(it.id, 'descripcion', e.target.value)
                               }
-                              placeholder="Ej. Cemento Portland Avellaneda x 50 kg"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                              placeholder="Ej. CAM-7604 MODULO TOMA C/TIERRA"
+                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
                             />
                           </td>
-                          <td className="py-2 px-1">
+                          <td className="py-1.5 px-1">
                             <input
                               type="number"
                               step="any"
@@ -1044,13 +1122,13 @@ export default function ModalOrdenCompra({
                                 )
                               }
                               placeholder="0.00"
-                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                              className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs font-bold text-white text-right"
                             />
                           </td>
-                          <td className="py-2 px-1.5 text-right font-extrabold text-[#EAB308]">
+                          <td className="py-1.5 px-1.5 text-right font-extrabold text-[#EAB308]">
                             {moneda} ${numATextoArg(it.subtotal)}
                           </td>
-                          <td className="py-2 px-1 text-center">
+                          <td className="py-1.5 px-1 text-center">
                             <button
                               type="button"
                               onClick={() => eliminarRenglon(it.id)}
@@ -1065,17 +1143,162 @@ export default function ModalOrdenCompra({
                   </table>
                 </div>
 
+                {/* IMPUESTOS, PERCEPCIONES Y RETENCIONES */}
+                <div className="pt-3 border-t border-gray-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-gray-200 flex items-center gap-1.5">
+                      <Receipt className="w-3.5 h-3.5 text-[#EAB308]" />
+                      Impuestos, IVA y Retenciones (opcional)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setImpuestos((prev) => ({
+                          ...prev,
+                          iva21: Math.round(subtotalNetoItems * 0.21 * 100) / 100,
+                        }))
+                      }
+                      className="text-[11px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
+                    >
+                      Calcular IVA 21% automático
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                        I.V.A. 21%
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={impuestos.iva21 || ''}
+                        onChange={(e) =>
+                          setImpuestos((prev) => ({
+                            ...prev,
+                            iva21: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                        I.V.A. 10,5%
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={impuestos.iva105 || ''}
+                        onChange={(e) =>
+                          setImpuestos((prev) => ({
+                            ...prev,
+                            iva105: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                        Percepciones IIBB
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={impuestos.iibb || ''}
+                        onChange={(e) =>
+                          setImpuestos((prev) => ({
+                            ...prev,
+                            iibb: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                        Retenciones / Perc. IVA
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={impuestos.retenciones || ''}
+                        onChange={(e) =>
+                          setImpuestos((prev) => ({
+                            ...prev,
+                            retenciones: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                        Otros Impuestos
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={impuestos.otrosImpuestos || ''}
+                        onChange={(e) =>
+                          setImpuestos((prev) => ({
+                            ...prev,
+                            otrosImpuestos: parseFloat(e.target.value) || 0,
+                          }))
+                        }
+                        placeholder="0.00"
+                        className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* RESUMEN DE SUBTOTAL + IMPUESTOS + TOTAL */}
                 <div className="pt-3 border-t border-gray-800 flex flex-wrap justify-between items-center gap-3">
                   <span className="text-[11px] text-gray-400">
                     No suma como gasto en Finanzas hasta vincularla al cargar la factura de compra.
                   </span>
-                  <div className="bg-[#141414] border border-[#EAB308]/40 rounded-xl px-4 py-2 text-right">
-                    <span className="text-[10px] font-bold uppercase text-gray-400 mr-2">
-                      TOTAL ORDEN DE COMPRA:
-                    </span>
-                    <span className="text-sm font-extrabold text-[#EAB308]">
-                      {moneda} $ {numATextoArg(totalOrdenCompra)}
-                    </span>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="text-right text-xs">
+                      <div className="text-gray-400">
+                        Subtotal Neto:{' '}
+                        <strong className="text-white">
+                          {moneda} ${numATextoArg(subtotalNetoItems)}
+                        </strong>
+                      </div>
+                      {totalImpuestos > 0 && (
+                        <div className="text-gray-400">
+                          Impuestos:{' '}
+                          <strong className="text-gray-200">
+                            {moneda} ${numATextoArg(totalImpuestos)}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-[#141414] border border-[#EAB308]/50 rounded-xl px-4 py-2 text-right">
+                      <span className="text-[10px] font-bold uppercase text-gray-400 mr-2">
+                        TOTAL OC:
+                      </span>
+                      <span className="text-sm font-extrabold text-[#EAB308]">
+                        {moneda} $ {numATextoArg(totalOrdenCompra)}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1090,7 +1313,7 @@ export default function ModalOrdenCompra({
                     type="text"
                     value={nroPresupuestoRef}
                     onChange={(e) => setNroPresupuestoRef(e.target.value)}
-                    placeholder="Ej. PRES-0412"
+                    placeholder="Ej. 10150"
                     className="w-full bg-[#1C1C1C] border border-gray-800 rounded-xl px-3 py-2 text-xs text-white"
                   />
                 </div>

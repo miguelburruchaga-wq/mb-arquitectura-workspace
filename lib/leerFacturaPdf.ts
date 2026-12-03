@@ -23,6 +23,14 @@ export interface ItemPresupuestoDetectado {
   subtotal: number;
 }
 
+export interface ImpuestosPresupuestoDetectados {
+  iva21: number;
+  iva105: number;
+  iibb: number;
+  retenciones: number;
+  otrosImpuestos: number;
+}
+
 function parsearMontoFlexible(numStr: string): number {
   const limpio = numStr.trim();
   if (!limpio) return 0;
@@ -87,7 +95,6 @@ async function extraerLineasYTextoPdf(
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
 
-    // Agrupar fragmentos por coordenada Y para reconstruir cada renglón de tabla
     const filasMap = new Map<number, { x: number; str: string }[]>();
     for (const item of content.items as any[]) {
       const str = String(item.str || '').trim();
@@ -112,7 +119,6 @@ async function extraerLineasYTextoPdf(
     return { textoPlano: textoEmbebido, lineas: todasLineas };
   }
 
-  // Respaldo OCR para PDF escaneado / foto
   const lineasOcr: string[] = [];
   const Tesseract = (await import('tesseract.js')).default;
 
@@ -408,6 +414,7 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
 
 export async function extraerItemsPresupuestoPdf(file: File): Promise<{
   items: ItemPresupuestoDetectado[];
+  impuestos: ImpuestosPresupuestoDetectados;
   cuitDetectado: string | null;
   proveedorSugerido: string | null;
   fechaDetectada: string | null;
@@ -419,7 +426,6 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
     const base = await extraerDatosFacturaPdf(file);
     const { lineas, textoPlano } = await extraerLineasYTextoPdf(file);
 
-    // Buscar número de presupuesto / cotización
     let nroPresupuesto = base.nroFactura;
     const matchPres = textoPlano.match(
       /(?:Presupuesto|Cotizaci[oó]n|Proforma)\s*(?:N[°ºo.]*)?[:\s#]*([A-Z0-9\-]{2,18})/i
@@ -428,7 +434,6 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
       nroPresupuesto = matchPres[1].trim();
     }
 
-    // Buscar condiciones de pago o validez
     let condicionesPago: string | null = null;
     const matchCond = textoPlano.match(
       /(?:Condici[oó]n\s+de\s+pago|Forma\s+de\s+pago|Validez)[:\s]*([^\n.;]{4,70})/i
@@ -437,8 +442,37 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
       condicionesPago = matchCond[1].trim();
     }
 
+    // Extraer impuestos del pie del presupuesto (IVA 21%, IVA 10.5%, Percepciones IIBB, Retenciones)
+    const impuestos: ImpuestosPresupuestoDetectados = {
+      iva21: 0,
+      iva105: 0,
+      iibb: 0,
+      retenciones: 0,
+      otrosImpuestos: 0,
+    };
+
+    const mIva21 = textoPlano.match(
+      /I\.?V\.?A\.?\s*21\s*%?\s*[:\s$]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/i
+    );
+    if (mIva21) impuestos.iva21 = parsearMontoFlexible(mIva21[1]);
+
+    const mIva105 = textoPlano.match(
+      /I\.?V\.?A\.?\s*10[.,]5\s*%?\s*[:\s$]*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/i
+    );
+    if (mIva105) impuestos.iva105 = parsearMontoFlexible(mIva105[1]);
+
+    const mIibb = textoPlano.match(
+      /(?:Percepci[oó]n\s+)?(?:I\.?I\.?B\.?B\.?|Ingresos\s+Brutos)[^\d]{0,12}(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/i
+    );
+    if (mIibb) impuestos.iibb = parsearMontoFlexible(mIibb[1]);
+
+    const mRet = textoPlano.match(
+      /(?:Retenci[oó]n(?:es)?|Percepci[oó]n\s+IVA|Impuestos\s+Internos)[^\d]{0,15}(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/i
+    );
+    if (mRet) impuestos.retenciones = parsearMontoFlexible(mRet[1]);
+
     const palabrasIgnorar =
-      /^(?:subtotal|total|i\.?v\.?a\.?|percepci[oó]n|ingresos\s+brutos|descuento|bonificaci[oó]n|neto\s+gravado|cae|vencimiento|vto|cuit|tel[eé]fono|direcci[oó]n|fecha|presupuesto|cotizaci[oó]n|cliente|se[nñ]or)/i;
+      /^(?:cant\.?|c[oó]digo|descripci[oó]n|unidad|unit\.?|subtotal|total|i\.?v\.?a\.?|percepci[oó]n|ingresos\s+brutos|retenci[oó]n|descuento|bonificaci[oó]n|neto\s+gravado|cae|vencimiento|vto|cuit|tel[eé]fono|direcci[oó]n|fecha|presupuesto|cotizaci[oó]n|cliente|se[nñ]or)/i;
 
     const items: ItemPresupuestoDetectado[] = [];
 
@@ -446,7 +480,6 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
       const linea = lineas[i];
       if (linea.length < 6 || palabrasIgnorar.test(linea)) continue;
 
-      // Extraer todos los montos con decimales de la línea
       const montosLinea = [
         ...linea.matchAll(/\$?\s*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/g),
       ]
@@ -459,28 +492,36 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
 
       if (montosLinea.length === 0) continue;
 
-      // Detectar cantidad al inicio de la línea (ej: "10 un Cemento...", "25,5 m2 Porcelanato...", "3x Caño...")
-      const matchCantInicio = linea.match(
-        /^\s*(\d+(?:[.,]\d{1,2})?)\s*(?:x\b|\*)?\s*(un|u\.?|m2|m²|m3|m³|ml|mts?|kg|tn|lts?|bolsas?|cajas?|rollos?|placas?|barras?|pza|gl|global)?\b\s*(.+)$/i
-      );
+      // Detectar cantidad al inicio de la fila
+      const matchCantInicio = linea.match(/^\s*(\d+(?:[.,]\d{1,2})?)\s+(.+)$/);
 
       let cantidad = 1;
-      let unidad = 'un';
+      let unidad = 'C/U';
       let textoRestante = linea;
 
       if (matchCantInicio) {
         const cantParsed = parseFloat(matchCantInicio[1].replace(',', '.'));
         if (!isNaN(cantParsed) && cantParsed > 0 && cantParsed < 100000) {
           cantidad = cantParsed;
-          unidad = (matchCantInicio[2] || 'un').toLowerCase();
-          textoRestante = matchCantInicio[3];
+          textoRestante = matchCantInicio[2];
         }
       }
 
-      // Quitar los precios del texto para quedarnos con la descripción limpia del material
-      let descripcion = textoRestante
-        .replace(/\$?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/g, '')
-        .replace(/\$?\s*\d+[.,]\d{2}/g, '')
+      // Detectar unidad en cualquier parte del renglón (ej: C/U, MTS, UN, M2, KG, BOLSA)
+      const matchUnidad = textoRestante.match(
+        /\b(C\/U|MTS?|M2|M²|M3|M³|ML|UN|U\.|KG|TN|LTS?|BOLSAS?|CAJAS?|ROLLOS?|PLACAS?|BARRAS?|PZA|GL)\b/i
+      );
+      if (matchUnidad) {
+        unidad = matchUnidad[1].toUpperCase();
+      }
+
+      // Cortar el texto antes del primer monto numérico para evitar que queden fragmentos como "C/U 2 289"
+      const primerMontoIdx = textoRestante.search(/\$?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2}/);
+      let descripcionBruta =
+        primerMontoIdx > 0 ? textoRestante.slice(0, primerMontoIdx) : textoRestante;
+
+      let descripcion = descripcionBruta
+        .replace(/\b(C\/U|MTS?|M2|M²|M3|M³|ML|UN|U\.|KG|TN|LTS?|BOLSAS?|CAJAS?|ROLLOS?|PLACAS?|BARRAS?|PZA|GL)\b/gi, '')
         .replace(/\b(?:U\$S|USD|ARS)\b/gi, '')
         .replace(/\s{2,}/g, ' ')
         .replace(/^[\-\–\•\.\:\s]+|[\-\–\•\.\:\s]+$/g, '')
@@ -494,7 +535,6 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
       if (montosLinea.length >= 2) {
         const ultimo = montosLinea[montosLinea.length - 1].val;
         const anteultimo = montosLinea[montosLinea.length - 2].val;
-        // Verificar si anteultimo * cantidad ≈ ultimo
         if (Math.abs(anteultimo * cantidad - ultimo) <= Math.max(2, ultimo * 0.03)) {
           precioUnitario = anteultimo;
           subtotal = ultimo;
@@ -527,6 +567,7 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
 
     return {
       items,
+      impuestos,
       cuitDetectado: base.cuitDetectado,
       proveedorSugerido: base.proveedorSugerido,
       fechaDetectada: base.fechaDetectada,
@@ -537,6 +578,7 @@ export async function extraerItemsPresupuestoPdf(file: File): Promise<{
   } catch {
     return {
       items: [],
+      impuestos: { iva21: 0, iva105: 0, iibb: 0, retenciones: 0, otrosImpuestos: 0 },
       cuitDetectado: null,
       proveedorSugerido: null,
       fechaDetectada: null,
