@@ -284,6 +284,20 @@ export default function ProyectosClient({
       }
       return merged;
     });
+
+    if (!proyectosIniciales || proyectosIniciales.length === 0) {
+      const cols =
+        'id, codigo, nombre, cliente_id, cliente_nombre, responsable, tipologia, etapa, etapa_actual, estado, moneda, presupuesto, certificaciones, redeterminacion_tipo, cac_mes_base, cac_valor_base, fecha_inicio, entrega_estimada, fecha_fin_plan, fecha_inicio_real, fecha_fin_real, ubicacion, drive_url, superficie, proxima_visita, notas';
+      supabase
+        .from('proyectos')
+        .select(cols)
+        .order('created_at', { ascending: false })
+        .then(({ data }) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setProyectos(data);
+          }
+        });
+    }
   }, [proyectosIniciales]);
 
   const cargarSerieCAC = async () => {
