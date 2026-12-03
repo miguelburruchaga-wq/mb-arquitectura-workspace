@@ -81,6 +81,7 @@ export default async function PaginaFichaProyecto({
         'id, proyecto_codigo, proyecto_nombre, proveedor, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado'
       )
       .eq('proyecto_codigo', codigoProy)
+      .neq('tipo_comprobante', 'Orden de Compra')
       .order('fecha', { ascending: false }),
     supabase
       .from('proveedores')

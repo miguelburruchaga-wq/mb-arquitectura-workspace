@@ -14,6 +14,15 @@ const MESES_ES: Record<string, string> = {
   diciembre: '12',
 };
 
+export interface ItemPresupuestoDetectado {
+  id: string;
+  cantidad: number;
+  unidad: string;
+  descripcion: string;
+  precioUnitario: number;
+  subtotal: number;
+}
+
 function parsearMontoFlexible(numStr: string): number {
   const limpio = numStr.trim();
   if (!limpio) return 0;
@@ -49,12 +58,21 @@ function parsearMontoFlexible(numStr: string): number {
   return !isNaN(val) && val > 0 && val < 1000000000 ? val : 0;
 }
 
-async function extraerTextoConPdfJsYOcr(file: File): Promise<string> {
-  // Si suben una imagen directa (JPG/PNG), ejecutar OCR directo
+async function extraerLineasYTextoPdf(
+  file: File
+): Promise<{ textoPlano: string; lineas: string[] }> {
   if (file.type.startsWith('image/')) {
     const Tesseract = (await import('tesseract.js')).default;
     const { data } = await Tesseract.recognize(file, 'spa');
-    return (data?.text || '').replace(/\s+/g, ' ').trim();
+    const raw = data?.text || '';
+    const lineas = raw
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    return {
+      textoPlano: lineas.join(' '),
+      lineas,
+    };
   }
 
   const buffer = await file.arrayBuffer();
@@ -64,26 +82,41 @@ async function extraerTextoConPdfJsYOcr(file: File): Promise<string> {
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(buffer) });
   const pdf = await loadingTask.promise;
 
-  const paginasTexto: string[] = [];
+  const todasLineas: string[] = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const strings = content.items.map((item: any) => item.str || '');
-    paginasTexto.push(strings.join(' '));
+
+    // Agrupar fragmentos por coordenada Y para reconstruir cada renglón de tabla
+    const filasMap = new Map<number, { x: number; str: string }[]>();
+    for (const item of content.items as any[]) {
+      const str = String(item.str || '').trim();
+      if (!str) continue;
+      const y = Math.round((item.transform?.[5] || 0) / 4) * 4;
+      const x = item.transform?.[4] || 0;
+      const arr = filasMap.get(y) || [];
+      arr.push({ x, str });
+      filasMap.set(y, arr);
+    }
+
+    const ysOrdenadas = Array.from(filasMap.keys()).sort((a, b) => b - a);
+    for (const y of ysOrdenadas) {
+      const celdaOrdenada = (filasMap.get(y) || []).sort((a, b) => a.x - b.x);
+      const linea = celdaOrdenada.map((c) => c.str).join(' ').replace(/\s+/g, ' ').trim();
+      if (linea) todasLineas.push(linea);
+    }
   }
 
-  const textoEmbebido = paginasTexto.join(' ').replace(/\s+/g, ' ').trim();
-
-  // Si el PDF trae capa de texto real (como facturas electrónicas AFIP), devolverlo directo
+  const textoEmbebido = todasLineas.join(' ').trim();
   if (textoEmbebido.length >= 80) {
-    return textoEmbebido;
+    return { textoPlano: textoEmbebido, lineas: todasLineas };
   }
 
-  // Respaldo OCR para PDFs escaneados o fotografiados (como Maderera Rosati)
-  const paginasOcr: string[] = [];
+  // Respaldo OCR para PDF escaneado / foto
+  const lineasOcr: string[] = [];
   const Tesseract = (await import('tesseract.js')).default;
 
-  for (let i = 1; i <= Math.min(pdf.numPages, 2); i++) {
+  for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
     const page = await pdf.getPage(i);
     const viewport = page.getViewport({ scale: 2.5 });
     const canvas = document.createElement('canvas');
@@ -94,10 +127,19 @@ async function extraerTextoConPdfJsYOcr(file: File): Promise<string> {
 
     await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
     const { data } = await Tesseract.recognize(canvas, 'spa');
-    if (data?.text) paginasOcr.push(data.text);
+    if (data?.text) {
+      const ls = data.text
+        .split(/\r?\n/)
+        .map((l) => l.replace(/\s+/g, ' ').trim())
+        .filter(Boolean);
+      lineasOcr.push(...ls);
+    }
   }
 
-  return paginasOcr.join(' ').replace(/\s+/g, ' ').trim() || textoEmbebido;
+  return {
+    textoPlano: lineasOcr.join(' ') || textoEmbebido,
+    lineas: lineasOcr.length > 0 ? lineasOcr : todasLineas,
+  };
 }
 
 export async function extraerDatosFacturaPdf(file: File): Promise<{
@@ -111,10 +153,9 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
   textoCompleto: string;
 }> {
   try {
-    const textoPdfInterno = await extraerTextoConPdfJsYOcr(file);
+    const { textoPlano: textoPdfInterno } = await extraerLineasYTextoPdf(file);
     const nombreArchivo = file.name.replace(/\.[^.]+$/, '');
 
-    // 0. CUIT DEL PROVEEDOR (ignora el CUIT propio de MB Arquitectura SA: 30-71624594-9)
     let cuitDetectado: string | null = null;
     const todosCuits = [
       ...textoPdfInterno.matchAll(/\b(20|23|24|27|30|33|34)[-\s.]?(\d{8})[-\s.]?(\d)\b/g),
@@ -124,7 +165,6 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
       cuitDetectado = cuitEmisor;
     }
 
-    // 1. FECHA DE EMISIÓN (soporta "FECHA 17/11/2026", "08 /07 /26", año de 2 o 4 dígitos; ignora Inicio de Actividades y VTO)
     let fechaDetectada: string | null = null;
 
     const matchFechaTexto = textoPdfInterno.match(
@@ -211,7 +251,6 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
       }
     }
 
-    // 2. NRO. DE FACTURA / ORDEN
     let nroFactura: string | null = null;
     const cabeceraPdf = textoPdfInterno.slice(0, 1500);
 
@@ -256,7 +295,6 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
       if (matchNombreOc) nroFactura = matchNombreOc[1];
     }
 
-    // 3. IMPORTE SUBTOTAL / NETO GRAVADO
     let montoDetectado = 0;
 
     const regexEtiquetaNeto =
@@ -321,7 +359,6 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
     const monedaDetectada: 'ARS' | 'USD' | null =
       /\b(?:USD|U\$S|DOLARES|DÓLARES)\b/i.test(textoPdfInterno) ? 'USD' : null;
 
-    // 4. PROVEEDOR SUGERIDO DESDE RAZÓN SOCIAL DEL COMPROBANTE (si no se encuentra, usa nombre de archivo)
     let proveedorSugerido: string | null = null;
     const matchRazonSocial = textoPdfInterno
       .slice(0, 800)
@@ -365,6 +402,147 @@ export async function extraerDatosFacturaPdf(file: File): Promise<{
       conceptoSugerido: null,
       monedaDetectada: null,
       textoCompleto: '',
+    };
+  }
+}
+
+export async function extraerItemsPresupuestoPdf(file: File): Promise<{
+  items: ItemPresupuestoDetectado[];
+  cuitDetectado: string | null;
+  proveedorSugerido: string | null;
+  fechaDetectada: string | null;
+  nroPresupuesto: string | null;
+  monedaDetectada: 'ARS' | 'USD' | null;
+  condicionesPago: string | null;
+}> {
+  try {
+    const base = await extraerDatosFacturaPdf(file);
+    const { lineas, textoPlano } = await extraerLineasYTextoPdf(file);
+
+    // Buscar número de presupuesto / cotización
+    let nroPresupuesto = base.nroFactura;
+    const matchPres = textoPlano.match(
+      /(?:Presupuesto|Cotizaci[oó]n|Proforma)\s*(?:N[°ºo.]*)?[:\s#]*([A-Z0-9\-]{2,18})/i
+    );
+    if (matchPres) {
+      nroPresupuesto = matchPres[1].trim();
+    }
+
+    // Buscar condiciones de pago o validez
+    let condicionesPago: string | null = null;
+    const matchCond = textoPlano.match(
+      /(?:Condici[oó]n\s+de\s+pago|Forma\s+de\s+pago|Validez)[:\s]*([^\n.;]{4,70})/i
+    );
+    if (matchCond) {
+      condicionesPago = matchCond[1].trim();
+    }
+
+    const palabrasIgnorar =
+      /^(?:subtotal|total|i\.?v\.?a\.?|percepci[oó]n|ingresos\s+brutos|descuento|bonificaci[oó]n|neto\s+gravado|cae|vencimiento|vto|cuit|tel[eé]fono|direcci[oó]n|fecha|presupuesto|cotizaci[oó]n|cliente|se[nñ]or)/i;
+
+    const items: ItemPresupuestoDetectado[] = [];
+
+    for (let i = 0; i < lineas.length; i++) {
+      const linea = lineas[i];
+      if (linea.length < 6 || palabrasIgnorar.test(linea)) continue;
+
+      // Extraer todos los montos con decimales de la línea
+      const montosLinea = [
+        ...linea.matchAll(/\$?\s*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2}|\d+[.,]\d{2})/g),
+      ]
+        .map((m) => ({
+          raw: m[0],
+          val: parsearMontoFlexible(m[1]),
+          index: m.index || 0,
+        }))
+        .filter((m) => m.val > 0);
+
+      if (montosLinea.length === 0) continue;
+
+      // Detectar cantidad al inicio de la línea (ej: "10 un Cemento...", "25,5 m2 Porcelanato...", "3x Caño...")
+      const matchCantInicio = linea.match(
+        /^\s*(\d+(?:[.,]\d{1,2})?)\s*(?:x\b|\*)?\s*(un|u\.?|m2|m²|m3|m³|ml|mts?|kg|tn|lts?|bolsas?|cajas?|rollos?|placas?|barras?|pza|gl|global)?\b\s*(.+)$/i
+      );
+
+      let cantidad = 1;
+      let unidad = 'un';
+      let textoRestante = linea;
+
+      if (matchCantInicio) {
+        const cantParsed = parseFloat(matchCantInicio[1].replace(',', '.'));
+        if (!isNaN(cantParsed) && cantParsed > 0 && cantParsed < 100000) {
+          cantidad = cantParsed;
+          unidad = (matchCantInicio[2] || 'un').toLowerCase();
+          textoRestante = matchCantInicio[3];
+        }
+      }
+
+      // Quitar los precios del texto para quedarnos con la descripción limpia del material
+      let descripcion = textoRestante
+        .replace(/\$?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2}/g, '')
+        .replace(/\$?\s*\d+[.,]\d{2}/g, '')
+        .replace(/\b(?:U\$S|USD|ARS)\b/gi, '')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\-\–\•\.\:\s]+|[\-\–\•\.\:\s]+$/g, '')
+        .trim();
+
+      if (descripcion.length < 3 || palabrasIgnorar.test(descripcion)) continue;
+
+      let precioUnitario = 0;
+      let subtotal = 0;
+
+      if (montosLinea.length >= 2) {
+        const ultimo = montosLinea[montosLinea.length - 1].val;
+        const anteultimo = montosLinea[montosLinea.length - 2].val;
+        // Verificar si anteultimo * cantidad ≈ ultimo
+        if (Math.abs(anteultimo * cantidad - ultimo) <= Math.max(2, ultimo * 0.03)) {
+          precioUnitario = anteultimo;
+          subtotal = ultimo;
+        } else {
+          subtotal = ultimo;
+          precioUnitario = Math.round((subtotal / cantidad) * 100) / 100;
+        }
+      } else {
+        const unico = montosLinea[0].val;
+        if (cantidad > 1) {
+          precioUnitario = unico;
+          subtotal = Math.round(unico * cantidad * 100) / 100;
+        } else {
+          precioUnitario = unico;
+          subtotal = unico;
+        }
+      }
+
+      if (subtotal > 0) {
+        items.push({
+          id: `item-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          cantidad,
+          unidad,
+          descripcion,
+          precioUnitario,
+          subtotal,
+        });
+      }
+    }
+
+    return {
+      items,
+      cuitDetectado: base.cuitDetectado,
+      proveedorSugerido: base.proveedorSugerido,
+      fechaDetectada: base.fechaDetectada,
+      nroPresupuesto,
+      monedaDetectada: base.monedaDetectada,
+      condicionesPago,
+    };
+  } catch {
+    return {
+      items: [],
+      cuitDetectado: null,
+      proveedorSugerido: null,
+      fechaDetectada: null,
+      nroPresupuesto: null,
+      monedaDetectada: null,
+      condicionesPago: null,
     };
   }
 }

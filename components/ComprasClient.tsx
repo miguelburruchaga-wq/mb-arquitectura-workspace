@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { moverAPapelera } from '@/lib/papelera';
 import ModalCompraPedido from '@/components/ModalCompraPedido';
+import ModalOrdenCompra from '@/components/ModalOrdenCompra';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
 import {
   Plus,
@@ -23,6 +24,8 @@ import {
   SlidersHorizontal,
   Lock,
   Calendar,
+  ClipboardList,
+  ArrowRightCircle,
 } from 'lucide-react';
 
 const COLORES_TORTA = [
@@ -62,15 +65,18 @@ const NOMBRES_MESES: Record<string, string> = {
 const ESTADOS_COMPRA = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago'];
 
 const COLUMNAS_COMPRAS_LIVIANAS =
-  'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, created_at';
+  'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, detalle_oc, created_at';
 
 function obtenerEstiloEstadoCompra(estado: string): string {
   switch (estado) {
     case 'Entregado':
+    case 'Convertida en Compra':
       return 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300';
     case 'En tránsito':
+    case 'Aprobada':
       return 'bg-sky-950/70 border-sky-700/50 text-sky-300';
     case 'Pendiente de pago':
+    case 'Cancelada':
       return 'bg-rose-950/70 border-rose-800/60 text-rose-300';
     default:
       return 'bg-amber-950/60 border-amber-700/50 text-[#EAB308]';
@@ -92,14 +98,13 @@ export default function ComprasClient({
   const [listaProyectos, setListaProyectos] = useState<any[]>(proyectos);
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
 
-  const [vista, setVista] = useState<'listado' | 'proveedores'>('listado');
+  const [vista, setVista] = useState<'listado' | 'ordenes' | 'proveedores'>('listado');
   const [proveedorExpandido, setProveedorExpandido] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [filtroProyecto, setFiltroProyecto] = useState('Todas');
   const [filtroEstado, setFiltroEstado] = useState('Todos');
   const [filtroMesAnio, setFiltroMesAnio] = useState('Todos');
 
-  // Controles móviles
   const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
   const [vistaRestringida, setVistaRestringida] = useState(false);
   const [paginaMovil, setPaginaMovil] = useState(1);
@@ -107,6 +112,11 @@ export default function ComprasClient({
 
   const [modalCompra, setModalCompra] = useState(false);
   const [compraEditando, setCompraEditando] = useState<any | null>(null);
+  const [ocParaConvertir, setOcParaConvertir] = useState<any | null>(null);
+
+  const [modalOc, setModalOc] = useState(false);
+  const [ocEditando, setOcEditando] = useState<any | null>(null);
+
   const [cargandoPdfId, setCargandoPdfId] = useState<string | number | null>(null);
   const [visorArchivo, setVisorArchivo] = useState<{ url: string; titulo: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -144,6 +154,17 @@ export default function ComprasClient({
     setTimeout(() => setToast(null), 3200);
   };
 
+  // Separar Compras reales (gastos comprometidos) de Órdenes de Compra
+  const soloCompras = useMemo(
+    () => compras.filter((c) => c.tipo_comprobante !== 'Orden de Compra'),
+    [compras]
+  );
+
+  const soloOrdenesCompra = useMemo(
+    () => compras.filter((c) => c.tipo_comprobante === 'Orden de Compra'),
+    [compras]
+  );
+
   const cambiarEstadoCompraRapido = async (
     e: React.ChangeEvent<HTMLSelectElement>,
     item: any
@@ -178,7 +199,7 @@ export default function ComprasClient({
     if (item.archivo_url) {
       setVisorArchivo({
         url: item.archivo_url,
-        titulo: `${item.proveedor || 'Factura'} · ${item.nro_orden || item.concepto}`,
+        titulo: `${item.proveedor || 'Comprobante'} · ${item.nro_orden || item.concepto}`,
       });
       return;
     }
@@ -197,10 +218,10 @@ export default function ComprasClient({
         );
         setVisorArchivo({
           url: data.archivo_url,
-          titulo: `${item.proveedor || 'Factura'} · ${item.nro_orden || item.concepto}`,
+          titulo: `${item.proveedor || 'Comprobante'} · ${item.nro_orden || item.concepto}`,
         });
       } else {
-        mostrarToast('Esta compra no tiene archivo PDF adjunto');
+        mostrarToast('Este registro no tiene archivo adjunto');
       }
     } finally {
       setCargandoPdfId(null);
@@ -208,6 +229,7 @@ export default function ComprasClient({
   };
 
   const abrirEdicionCompra = async (item: any) => {
+    setOcParaConvertir(null);
     setCompraEditando(item);
     setModalCompra(true);
     if (!item.archivo_url && item.id) {
@@ -218,6 +240,23 @@ export default function ComprasClient({
         .maybeSingle();
       if (data?.archivo_url) {
         setCompraEditando((prev: any) =>
+          prev && prev.id === item.id ? { ...prev, archivo_url: data.archivo_url } : prev
+        );
+      }
+    }
+  };
+
+  const abrirEdicionOc = async (item: any) => {
+    setOcEditando(item);
+    setModalOc(true);
+    if (!item.archivo_url && item.id) {
+      const { data } = await supabase
+        .from('compras')
+        .select('archivo_url')
+        .eq('id', item.id)
+        .maybeSingle();
+      if (data?.archivo_url) {
+        setOcEditando((prev: any) =>
           prev && prev.id === item.id ? { ...prev, archivo_url: data.archivo_url } : prev
         );
       }
@@ -254,13 +293,16 @@ export default function ComprasClient({
 
       await moverAPapelera({
         tabla: 'compras',
-        modulo: 'Compras y Pedidos',
+        modulo:
+          item.tipo_comprobante === 'Orden de Compra'
+            ? 'Órdenes de Compra'
+            : 'Compras y Pedidos',
         titulo: `${item.proveedor || 'Proveedor'} · ${item.concepto || ''}`,
         subtitulo: item.nro_orden || '',
         registro: fullRow || item,
       });
       setCompras((prev) => prev.filter((c) => c.id !== item.id));
-      mostrarToast('Compra enviada a papelera');
+      mostrarToast('Registro enviado a papelera');
       router.refresh();
     } catch (err: any) {
       alert('Error al enviar a papelera: ' + err.message);
@@ -268,7 +310,7 @@ export default function ComprasClient({
   };
 
   const comprasFiltradas = useMemo(() => {
-    return compras.filter((c) => {
+    return soloCompras.filter((c) => {
       const q = busqueda.trim().toLowerCase();
       if (q) {
         const txt = `${c.concepto || ''} ${c.proveedor || ''} ${c.nro_orden || ''} ${
@@ -283,7 +325,24 @@ export default function ComprasClient({
       }
       return true;
     });
-  }, [compras, busqueda, filtroProyecto, filtroEstado, filtroMesAnio]);
+  }, [soloCompras, busqueda, filtroProyecto, filtroEstado, filtroMesAnio]);
+
+  const ordenesFiltradas = useMemo(() => {
+    return soloOrdenesCompra.filter((c) => {
+      const q = busqueda.trim().toLowerCase();
+      if (q) {
+        const txt = `${c.concepto || ''} ${c.proveedor || ''} ${c.nro_orden || ''} ${
+          c.proyecto_codigo || ''
+        } ${c.proyecto_nombre || ''}`.toLowerCase();
+        if (!txt.includes(q)) return false;
+      }
+      if (filtroProyecto !== 'Todas' && c.proyecto_codigo !== filtroProyecto) return false;
+      if (filtroMesAnio !== 'Todos' && !String(c.fecha || '').startsWith(filtroMesAnio)) {
+        return false;
+      }
+      return true;
+    });
+  }, [soloOrdenesCompra, busqueda, filtroProyecto, filtroMesAnio]);
 
   const totalPaginasMovil = Math.max(1, Math.ceil(comprasFiltradas.length / filasPorPaginaMovil));
   const paginaSeguraMovil = Math.min(paginaMovil, totalPaginasMovil);
@@ -388,19 +447,33 @@ export default function ComprasClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setCompraEditando(null);
-            setModalCompra(true);
-          }}
-          className="hidden md:inline-flex bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs items-center gap-2 cursor-pointer shadow-lg"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" /> Nueva compra / factura
-        </button>
+        <div className="hidden md:flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setOcEditando(null);
+              setModalOc(true);
+            }}
+            className="bg-[#242424] hover:bg-white/10 border border-[#D4EE36]/50 text-[#D4EE36] px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow"
+          >
+            <ClipboardList className="w-4 h-4" /> Nueva Orden de Compra
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCompraEditando(null);
+              setOcParaConvertir(null);
+              setModalCompra(true);
+            }}
+            className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" /> Nueva compra / factura
+          </button>
+        </div>
       </div>
 
-      {/* VISTA MÓVIL NATIVA (< 768px — IMAGEN 2) */}
+      {/* VISTA MÓVIL NATIVA (< 768px) */}
       <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
@@ -430,10 +503,18 @@ export default function ComprasClient({
           </button>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5">
-          <span className="text-xs text-gray-300">
-            {comprasFiltradas.length} {comprasFiltradas.length === 1 ? 'compra' : 'compras'}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setOcEditando(null);
+              setModalOc(true);
+            }}
+            className="px-3 py-2 rounded-xl bg-[#242424] border border-[#D4EE36]/40 text-[#D4EE36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ClipboardList className="w-3.5 h-3.5" /> + Orden Compra
+          </button>
+
           <button
             type="button"
             onClick={() => setVistaRestringida(!vistaRestringida)}
@@ -503,7 +584,6 @@ export default function ComprasClient({
           </div>
         )}
 
-        {/* LISTA DE COMPRAS EN MÓVIL */}
         <div className="divide-y divide-white/10 border-t border-white/10">
           {comprasPaginadasMovil.length === 0 ? (
             <div className="py-8 text-center text-xs text-gray-400">
@@ -564,7 +644,6 @@ export default function ComprasClient({
           )}
         </div>
 
-        {/* PAGINACIÓN MÓVIL */}
         <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs text-gray-400">
           <div className="flex items-center gap-2">
             <span>
@@ -614,11 +693,11 @@ export default function ComprasClient({
           </div>
         </div>
 
-        {/* BOTÓN FLOTANTE + NUEVA COMPRA ENCIMA DEL DOCK INFERIOR */}
         <button
           type="button"
           onClick={() => {
             setCompraEditando(null);
+            setOcParaConvertir(null);
             setModalCompra(true);
           }}
           className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
@@ -629,7 +708,7 @@ export default function ComprasClient({
 
       {/* CONTENEDOR DESKTOP (>= 768px) */}
       <div className="hidden md:block">
-        {/* SELECTOR DE VISTA */}
+        {/* SELECTOR DE VISTA (3 PESTAÑAS) */}
         <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
           <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex gap-1">
             <button
@@ -641,6 +720,18 @@ export default function ComprasClient({
             >
               <List className="w-3.5 h-3.5" /> Listado de Compras
             </button>
+
+            <button
+              type="button"
+              onClick={() => setVista('ordenes')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                vista === 'ordenes' ? 'bg-[#EAB308] text-black' : 'text-gray-300 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" /> Listado de Orden de Compra (
+              {soloOrdenesCompra.length})
+            </button>
+
             <button
               type="button"
               onClick={() => setVista('proveedores')}
@@ -663,7 +754,7 @@ export default function ComprasClient({
               type="text"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por concepto, proveedor, N° factura u obra..."
+              placeholder="Buscar por concepto, proveedor, N° factura/OC u obra..."
               className="w-full bg-[#181818] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-gray-400"
             />
           </div>
@@ -694,20 +785,24 @@ export default function ComprasClient({
             ))}
           </select>
 
-          <select
-            value={filtroEstado}
-            onChange={(e) => setFiltroEstado(e.target.value)}
-            className="bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-          >
-            <option value="Todos">Estado: Todos</option>
-            <option value="Entregado">Entregado</option>
-            <option value="Encargado">Encargado</option>
-            <option value="En tránsito">En tránsito</option>
-            <option value="Pendiente de pago">Pendiente de pago</option>
-          </select>
+          {vista === 'listado' && (
+            <select
+              value={filtroEstado}
+              onChange={(e) => setFiltroEstado(e.target.value)}
+              className="bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              <option value="Todos">Estado: Todos</option>
+              <option value="Entregado">Entregado</option>
+              <option value="Encargado">Encargado</option>
+              <option value="En tránsito">En tránsito</option>
+              <option value="Pendiente de pago">Pendiente de pago</option>
+            </select>
+          )}
 
           <div className="bg-[#181818] border border-white/10 rounded-xl px-4 py-2 text-right">
-            <div className="text-[10px] font-bold uppercase text-gray-400">TOTAL EQUIVALENTE USD</div>
+            <div className="text-[10px] font-bold uppercase text-gray-400">
+              TOTAL COMPRAS EQUIV. USD
+            </div>
             <div className="text-sm font-extrabold text-[#EAB308]">
               USD $
               {totalUsdFiltrado.toLocaleString('es-AR', {
@@ -718,7 +813,7 @@ export default function ComprasClient({
           </div>
         </div>
 
-        {/* VISTA 1: LISTADO */}
+        {/* VISTA 1: LISTADO DE COMPRAS */}
         {vista === 'listado' && (
           <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
             <h2 className="text-sm font-extrabold text-white mb-4">
@@ -870,7 +965,164 @@ export default function ComprasClient({
           </div>
         )}
 
-        {/* VISTA 2: RESUMEN POR PROVEEDOR */}
+        {/* VISTA 2: LISTADO DE ORDEN DE COMPRA */}
+        {vista === 'ordenes' && (
+          <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
+            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+              <div>
+                <h2 className="text-sm font-extrabold text-white">
+                  Órdenes de Compra Emitidas ({ordenesFiltradas.length})
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Las órdenes emitidas no comprometen gasto hasta convertirse en factura/compra real
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOcEditando(null);
+                  setModalOc(true);
+                }}
+                className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" /> Crear Orden de Compra
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                    <th className="py-3 px-3">N° OC / FECHA</th>
+                    <th className="py-3 px-3">PROYECTO</th>
+                    <th className="py-3 px-3">PROVEEDOR / MATERIALES</th>
+                    <th className="py-3 px-3">IMPORTE TOTAL</th>
+                    <th className="py-3 px-3">ESTADO OC</th>
+                    <th className="py-3 px-3 text-right">ACCIONES</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10 text-xs">
+                  {ordenesFiltradas.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-gray-400">
+                        Todavía no hay Órdenes de Compra emitidas. Hacé clic en "Crear Orden de Compra".
+                      </td>
+                    </tr>
+                  ) : (
+                    ordenesFiltradas.map((oc) => {
+                      const cantItems = Array.isArray(oc.detalle_oc?.items)
+                        ? oc.detalle_oc.items.length
+                        : 0;
+                      const convertida = oc.estado === 'Convertida en Compra';
+
+                      return (
+                        <tr
+                          key={oc.id}
+                          onClick={() => abrirEdicionOc(oc)}
+                          className="hover:bg-white/5 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3.5 px-3">
+                            <div className="font-extrabold text-[#D4EE36]">
+                              {oc.nro_orden || 'OC-S/N'}
+                            </div>
+                            <div className="text-[11px] text-gray-400">{oc.fecha || '—'}</div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            {oc.proyecto_codigo ? (
+                              <div>
+                                <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-extrabold">
+                                  {oc.proyecto_codigo}
+                                </span>
+                                <div className="text-[11px] text-gray-300 mt-0.5">
+                                  {oc.proyecto_nombre || ''}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-gray-400">General</span>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="font-bold text-white">{oc.proveedor}</div>
+                            <div className="text-[11px] text-gray-400">
+                              {oc.concepto}
+                              {cantItems > 0 ? ` (${cantItems} ítems)` : ''}
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3 font-extrabold text-white">
+                            {String(oc.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
+                            {Number(oc.importe || 0).toLocaleString('es-AR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <span
+                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] ${obtenerEstiloEstadoCompra(
+                                oc.estado || 'Pendiente'
+                              )}`}
+                            >
+                              {oc.estado || 'Pendiente'}
+                            </span>
+                          </td>
+
+                          <td
+                            className="py-3.5 px-3 text-right"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {!convertida && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCompraEditando(null);
+                                    setOcParaConvertir(oc);
+                                    setModalCompra(true);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  title="Registrar compra/factura precargando esta Orden de Compra"
+                                >
+                                  <ArrowRightCircle className="w-3.5 h-3.5" /> Cargar Compra
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={(e) => abrirPdfBajoDemanda(e, oc)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {cargandoPdfId === oc.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5" />
+                                )}
+                                Presup.
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => eliminarCompraDirecto(e, oc)}
+                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* VISTA 3: RESUMEN POR PROVEEDOR */}
         {vista === 'proveedores' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1215,6 +1467,7 @@ export default function ComprasClient({
         onClose={() => {
           setModalCompra(false);
           setCompraEditando(null);
+          setOcParaConvertir(null);
         }}
         onGuardado={(msg) => {
           mostrarToast(msg);
@@ -1222,6 +1475,24 @@ export default function ComprasClient({
           router.refresh();
         }}
         compraEditando={compraEditando}
+        ordenCompraInicial={ocParaConvertir}
+        proyectos={listaProyectos}
+        proveedores={listaProveedores}
+      />
+
+      <ModalOrdenCompra
+        abierto={modalOc}
+        onClose={() => {
+          setModalOc(false);
+          setOcEditando(null);
+        }}
+        onGuardado={(msg) => {
+          mostrarToast(msg);
+          recargarSoloComprasLivianas();
+          router.refresh();
+        }}
+        ocEditando={ocEditando}
+        ordenesExistentes={soloOrdenesCompra}
         proyectos={listaProyectos}
         proveedores={listaProveedores}
       />

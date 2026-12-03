@@ -8,7 +8,7 @@ export default async function PaginaCompras() {
     supabase
       .from('compras')
       .select(
-        'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, created_at'
+        'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, detalle_oc, created_at'
       )
       .order('fecha', { ascending: false })
       .order('created_at', { ascending: false }),
@@ -18,7 +18,7 @@ export default async function PaginaCompras() {
       .order('created_at', { ascending: false }),
     supabase
       .from('proveedores')
-      .select('id, codigo, nombre, cuit, rubro')
+      .select('*')
       .order('nombre', { ascending: true }),
   ]);
 

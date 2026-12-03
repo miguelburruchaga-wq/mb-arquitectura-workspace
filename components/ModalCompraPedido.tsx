@@ -19,6 +19,7 @@ import {
   Eye,
   AlertTriangle,
   FileCheck2,
+  ClipboardCheck,
 } from 'lucide-react';
 
 function formatearMilesDecimales(valorCrudo: string): string {
@@ -73,6 +74,7 @@ export default function ModalCompraPedido({
   proyectos = [],
   proveedores = [],
   proyectoFijoCodigo = '',
+  ordenCompraInicial = null,
 }: {
   abierto: boolean;
   onClose: () => void;
@@ -81,6 +83,7 @@ export default function ModalCompraPedido({
   proyectos?: any[];
   proveedores?: any[];
   proyectoFijoCodigo?: string;
+  ordenCompraInicial?: any | null;
 }) {
   const [montado, setMontado] = useState(false);
   const [cargando, setCargando] = useState(false);
@@ -90,6 +93,8 @@ export default function ModalCompraPedido({
   const [visorPrevio, setVisorPrevio] = useState(false);
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
   const [facturasCargadas, setFacturasCargadas] = useState<any[]>([]);
+  const [ordenesCompraDisponibles, setOrdenesCompraDisponibles] = useState<any[]>([]);
+  const [ocSeleccionadaId, setOcSeleccionadaId] = useState<string>('');
   const [facturaAsociadaId, setFacturaAsociadaId] = useState<string>('');
   const [alertaDuplicado, setAlertaDuplicado] = useState<{
     mensaje: string;
@@ -103,7 +108,7 @@ export default function ModalCompraPedido({
   );
 
   const [dropAbierto, setDropAbierto] = useState<
-    null | 'proyecto' | 'proveedor' | 'moneda' | 'estado' | 'comprobante' | 'factura_nc'
+    null | 'proyecto' | 'proveedor' | 'moneda' | 'estado' | 'comprobante' | 'factura_nc' | 'oc_ref'
   >(null);
   const refContenedorForm = useRef<HTMLFormElement>(null);
 
@@ -175,6 +180,30 @@ export default function ModalCompraPedido({
     }
   };
 
+  const aplicarOrdenCompraACompra = (oc: any) => {
+    setOcSeleccionadaId(String(oc.id));
+    if (!proyectoFijoCodigo && oc.proyecto_codigo) {
+      setProyectoCodigo(oc.proyecto_codigo);
+    }
+    if (oc.proveedor) setProveedor(oc.proveedor);
+    if (oc.cuit) setCuitProveedor(oc.cuit);
+    if (oc.concepto) setConcepto(oc.concepto);
+    const monOc = String(oc.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD' : 'ARS';
+    setMoneda(monOc);
+    if (Number(oc.importe || 0) > 0) {
+      setImporteTexto(numATextoArg(Number(oc.importe)));
+    }
+    setTipoComprobante('Factura');
+    setEstado('Encargado');
+    setNotas((prev) =>
+      prev.trim() ? prev : `Corresponde a Orden de Compra ${oc.nro_orden || ''}`
+    );
+    setDropAbierto(null);
+    setInfoAutoLectura(
+      `Orden de Compra ${oc.nro_orden || ''} precargada (${oc.proveedor || ''})`
+    );
+  };
+
   useEffect(() => {
     if (!abierto) return;
     const hoyIso = new Date().toISOString().split('T')[0];
@@ -182,6 +211,7 @@ export default function ModalCompraPedido({
     setAlertaDuplicado(null);
     setDropAbierto(null);
     setFacturaAsociadaId('');
+    setOcSeleccionadaId('');
 
     Promise.all([
       supabase
@@ -200,9 +230,17 @@ export default function ModalCompraPedido({
       }
       if (Array.isArray(resComp.data)) {
         const soloFacturas = resComp.data.filter(
-          (c: any) => c.tipo_comprobante !== 'Nota de Crédito'
+          (c: any) =>
+            c.tipo_comprobante !== 'Nota de Crédito' && c.tipo_comprobante !== 'Orden de Compra'
+        );
+        const soloOcs = resComp.data.filter(
+          (c: any) =>
+            c.tipo_comprobante === 'Orden de Compra' &&
+            c.estado !== 'Cancelada' &&
+            (!proyectoFijoCodigo || c.proyecto_codigo === proyectoFijoCodigo)
         );
         setFacturasCargadas(soloFacturas);
+        setOrdenesCompraDisponibles(soloOcs);
       }
     });
 
@@ -236,12 +274,21 @@ export default function ModalCompraPedido({
       setArchivoNombre('');
       setNotas('');
       consultarDolarFecha(hoyIso);
+
+      if (ordenCompraInicial) {
+        aplicarOrdenCompraACompra(ordenCompraInicial);
+      }
     }
-  }, [abierto, compraEditando, proyectoFijoCodigo]);
+  }, [abierto, compraEditando, proyectoFijoCodigo, ordenCompraInicial]);
 
   const proyectoSeleccionado = useMemo(
     () => proyectos.find((p) => p.codigo === proyectoCodigo),
     [proyectos, proyectoCodigo]
+  );
+
+  const ocSeleccionadaObj = useMemo(
+    () => ordenesCompraDisponibles.find((o) => String(o.id) === String(ocSeleccionadaId)) || null,
+    [ordenesCompraDisponibles, ocSeleccionadaId]
   );
 
   const proveedoresFiltradosDrop = useMemo(() => {
@@ -325,7 +372,6 @@ export default function ModalCompraPedido({
 
   const esNotaCredito = tipoComprobante === 'Nota de Crédito';
 
-  // Fecha que corresponde al tipo de cambio BNA mostrado (si hay factura asociada en NC, usa la fecha de esa factura)
   const fechaDolarBnaMostrar =
     esNotaCredito && facturaAsociadaObj?.fecha ? facturaAsociadaObj.fecha : fecha;
 
@@ -350,6 +396,7 @@ export default function ModalCompraPedido({
 
     const duplicado = existentes.find((item: any) => {
       if (compraEditando && String(item.id) === String(compraEditando.id)) return false;
+      if (item.tipo_comprobante === 'Orden de Compra') return false;
       const itemNro = normalizarNroComprobante(item.nro_orden || '');
       if (!itemNro || itemNro !== nroNorm) return false;
 
@@ -502,14 +549,16 @@ export default function ModalCompraPedido({
       const impUsd = moneda === 'USD' ? imp : Math.round((imp / cot) * 100) / 100;
       const proy = proyectos.find((p) => p.codigo === proyectoCodigo);
 
-      const notaFinal =
-        esNotaCredito && facturaAsociadaObj
-          ? `${
-              notas.trim()
-                ? `${notas.trim()} · `
-                : ''
-            }[Aplica a Factura ${facturaAsociadaObj.nro_orden || facturaAsociadaObj.concepto}]`
-          : notas.trim() || null;
+      let notaFinal = notas.trim() || null;
+      if (esNotaCredito && facturaAsociadaObj) {
+        notaFinal = `${notaFinal ? `${notaFinal} · ` : ''}[Aplica a Factura ${
+          facturaAsociadaObj.nro_orden || facturaAsociadaObj.concepto
+        }]`;
+      } else if (ocSeleccionadaObj) {
+        notaFinal = `${notaFinal ? `${notaFinal} · ` : ''}[OC: ${
+          ocSeleccionadaObj.nro_orden || ''
+        }]`;
+      }
 
       const payload: Record<string, any> = {
         proyecto_codigo: proy?.codigo || proyectoCodigo || null,
@@ -544,6 +593,14 @@ export default function ModalCompraPedido({
           alert('Error al guardar compra: ' + error.message);
           return;
         }
+      }
+
+      // Marcar la Orden de Compra vinculada como Convertida en Compra
+      if (ocSeleccionadaObj?.id) {
+        await supabase
+          .from('compras')
+          .update({ estado: 'Convertida en Compra' })
+          .eq('id', ocSeleccionadaObj.id);
       }
 
       onClose();
@@ -643,6 +700,86 @@ export default function ModalCompraPedido({
               onSubmit={guardarCompra}
               className="px-6 py-5 overflow-y-auto space-y-4"
             >
+              {/* SELECTOR OPCIONAL DE ORDEN DE COMPRA PRECARGADA */}
+              {!compraEditando && ordenesCompraDisponibles.length > 0 && (
+                <div
+                  className={`bg-[#1C1C1C] border border-[#D4EE36]/40 rounded-2xl p-3.5 relative ${
+                    dropAbierto === 'oc_ref' ? 'z-[210]' : 'z-50'
+                  }`}
+                >
+                  <label className="block text-xs font-extrabold text-[#D4EE36] mb-1.5 flex items-center gap-1.5">
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    Precargar desde Orden de Compra emitida (opcional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDropAbierto((prev) => (prev === 'oc_ref' ? null : 'oc_ref'))
+                    }
+                    className="w-full bg-[#141414] border border-gray-700 hover:border-[#D4EE36] rounded-xl px-3.5 py-2 text-left flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    {ocSeleccionadaObj ? (
+                      <div className="min-w-0 flex-1 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-extrabold text-[#D4EE36]">
+                          {ocSeleccionadaObj.nro_orden} · {ocSeleccionadaObj.proveedor}
+                        </span>
+                        <span className="font-bold text-white flex-shrink-0">
+                          {ocSeleccionadaObj.moneda || 'ARS'} $
+                          {Number(ocSeleccionadaObj.importe || 0).toLocaleString('es-AR', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-gray-300">
+                        Seleccionar Orden de Compra ({ordenesCompraDisponibles.length} disponibles)...
+                      </span>
+                    )}
+                    <ChevronDown className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+                  </button>
+
+                  {dropAbierto === 'oc_ref' && (
+                    <div className="absolute left-3.5 right-3.5 mt-1.5 bg-[#181818] border border-gray-700 rounded-2xl shadow-2xl py-1.5 z-[220] max-h-56 overflow-y-auto">
+                      {ordenesCompraDisponibles.map((oc) => (
+                        <button
+                          key={oc.id}
+                          type="button"
+                          onClick={() => aplicarOrdenCompraACompra(oc)}
+                          className="w-full px-4 py-2.5 text-left hover:bg-white/5 border-b border-white/5 last:border-b-0 cursor-pointer flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] font-extrabold text-[#D4EE36]">
+                                {oc.nro_orden}
+                              </span>
+                              <span className="text-xs font-bold text-white truncate">
+                                {oc.proveedor}
+                              </span>
+                              {oc.proyecto_codigo && (
+                                <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#EAB308]/15 text-[#EAB308] font-bold">
+                                  {oc.proyecto_codigo}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-gray-400 truncate mt-0.5">
+                              {oc.concepto}
+                            </div>
+                          </div>
+                          <span className="text-xs font-extrabold text-white flex-shrink-0">
+                            {oc.moneda || 'ARS'} $
+                            {Number(oc.importe || 0).toLocaleString('es-AR', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 1. CORRESPONDE AL PROYECTO / OBRA */}
               <div className={`relative ${dropAbierto === 'proyecto' ? 'z-[200]' : 'z-40'}`}>
                 <label className="block text-xs font-bold text-gray-200 mb-1.5">
@@ -1083,7 +1220,7 @@ export default function ModalCompraPedido({
                 </div>
               </div>
 
-              {/* 6. COTIZACIÓN AUTOMÁTICA DÓLAR DE LA FECHA (USA FECHA DE FACTURA EN NOTA DE CRÉDITO) */}
+              {/* 6. COTIZACIÓN AUTOMÁTICA DÓLAR DE LA FECHA */}
               <div className="bg-[#1C1C1C] border border-gray-800 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs relative z-10">
                 <div className="flex items-center gap-2">
                   <span className="text-gray-400">
