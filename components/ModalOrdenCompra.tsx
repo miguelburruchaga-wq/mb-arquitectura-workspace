@@ -237,7 +237,7 @@ export default function ModalOrdenCompra({
       if (Array.isArray(resEq.data) && resEq.data.length > 0) {
         setListaEquipo(resEq.data);
         if (!ocEditando) {
-          setSolicitadoPor((prev) => prev || resEq.data[0]?.nombre || 'Alejandro Fego');
+          setSolicitadoPor((prev) => prev || resEq.data?.[0]?.nombre || 'Alejandro Fego');
           const adminDefault = resEq.data.find((eq: any) => {
             const r = String(eq.rol || '').toLowerCase();
             return r.includes('admin') || r.includes('titular');
