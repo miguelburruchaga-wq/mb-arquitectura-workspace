@@ -156,7 +156,9 @@ function SelectPortalOscuro({
         type="button"
         onClick={toggleMenu}
         className={`w-full bg-[#141414] border transition-colors rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
-          abierto ? 'border-[#EAB308] ring-1 ring-[#EAB308]/40' : 'border-gray-700 hover:border-gray-500'
+          abierto
+            ? 'border-[#EAB308] ring-1 ring-[#EAB308]/40'
+            : 'border-gray-700 hover:border-gray-500'
         }`}
       >
         <span className={`truncate ${seleccionada ? textoColor : 'text-gray-400'}`}>
@@ -230,6 +232,22 @@ function SelectPortalOscuro({
   );
 }
 
+function leerFormasPagoGuardadas(): string[] {
+  try {
+    if (typeof window === 'undefined') return FORMAS_PAGO_DEFAULT;
+    const raw = localStorage.getItem('mb_ajustes_estudio');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.formasPago) && parsed.formasPago.length > 0) {
+        return parsed.formasPago;
+      }
+    }
+  } catch {
+    // Silencioso
+  }
+  return FORMAS_PAGO_DEFAULT;
+}
+
 export default function ModalOrdenCompra({
   abierto,
   onClose,
@@ -257,6 +275,9 @@ export default function ModalOrdenCompra({
   const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
   const [listaEquipo, setListaEquipo] = useState<any[]>([]);
   const [formasPagoConfig, setFormasPagoConfig] = useState<string[]>(FORMAS_PAGO_DEFAULT);
+
+  // Candado para evitar re-inicializaciones en bucle mientras el modal está abierto
+  const sesionInicializadaRef = useRef<string | null>(null);
 
   const hoy = new Date().toISOString().split('T')[0];
 
@@ -310,38 +331,19 @@ export default function ModalOrdenCompra({
     otrosImpuestos: 0,
   });
 
-  // Enlace / ubicación externa de la factura o presupuesto (sin guardar archivos pesados en DB)
+  // Enlace / ubicación externa
   const [archivoUrl, setArchivoUrl] = useState('');
   const [archivoAnalizadoNombre, setArchivoAnalizadoNombre] = useState('');
 
   useEffect(() => {
     setMontado(true);
+    setFormasPagoConfig(leerFormasPagoGuardadas());
+
+    const actualizarFp = () => setFormasPagoConfig(leerFormasPagoGuardadas());
+    window.addEventListener('mb_ajustes_actualizados', actualizarFp);
+    return () => window.removeEventListener('mb_ajustes_actualizados', actualizarFp);
   }, []);
 
-  // Leer formas de pago configuradas en Ajustes del Estudio y escuchar cambios
-  useEffect(() => {
-    const cargarFormasPago = () => {
-      try {
-        const raw = localStorage.getItem('mb_ajustes_estudio');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.formasPago) && parsed.formasPago.length > 0) {
-            setFormasPagoConfig(parsed.formasPago);
-            return;
-          }
-        }
-      } catch {
-        // Silencioso
-      }
-      setFormasPagoConfig(FORMAS_PAGO_DEFAULT);
-    };
-
-    cargarFormasPago();
-    window.addEventListener('mb_ajustes_actualizados', cargarFormasPago);
-    return () => window.removeEventListener('mb_ajustes_actualizados', cargarFormasPago);
-  }, []);
-
-  // Filtrar estrictamente personal administrativo / titular / dirección
   const equipoAdministrativo = useMemo(() => {
     const filtrados = listaEquipo.filter((eq) => {
       const rol = String(eq.rol || '').toLowerCase();
@@ -379,8 +381,19 @@ export default function ModalOrdenCompra({
     setContactoProveedor(pr.contacto || pr.telefono || '');
   };
 
+  // Inicialización controlada: corre UNA SOLA VEZ cada vez que se abre el modal
   useEffect(() => {
-    if (!abierto) return;
+    if (!abierto) {
+      sesionInicializadaRef.current = null;
+      return;
+    }
+
+    const claveSesion = ocEditando ? `edit-${ocEditando.id}` : 'nuevo';
+    if (sesionInicializadaRef.current === claveSesion) return;
+    sesionInicializadaRef.current = claveSesion;
+
+    const fpActuales = leerFormasPagoGuardadas();
+    setFormasPagoConfig(fpActuales);
     setSolapaActiva('materiales');
     setInfoLectura(null);
 
@@ -419,7 +432,7 @@ export default function ModalOrdenCompra({
       setNroPresupuestoRef(det.nro_presupuesto || '');
 
       setFormaPago(
-        condDet.forma_pago || det.condiciones_pago || formasPagoConfig[0] || FORMAS_PAGO_DEFAULT[0]
+        condDet.forma_pago || det.condiciones_pago || fpActuales[0] || FORMAS_PAGO_DEFAULT[0]
       );
       setLugarEntrega(condDet.lugar_entrega || det.lugar_entrega || '');
       setModalidadFlete(condDet.modalidad_flete || 'Incluido en el precio (Bonificado)');
@@ -474,7 +487,7 @@ export default function ModalOrdenCompra({
       setEstadoOc('Pendiente');
       setNroPresupuestoRef('');
 
-      setFormaPago(formasPagoConfig[0] || FORMAS_PAGO_DEFAULT[0]);
+      setFormaPago(fpActuales[0] || FORMAS_PAGO_DEFAULT[0]);
       setLugarEntrega(proyDefault?.ubicacion || '');
       setModalidadFlete('Incluido en el precio (Bonificado)');
       setCostoFlete(0);
@@ -541,17 +554,20 @@ export default function ModalOrdenCompra({
     );
   }, [subtotalNetoItems, costoFlete, totalImpuestos]);
 
-  useEffect(() => {
-    if (ocEditando) return;
+  const nivelAutorizacionSugerido = useMemo(() => {
     const equivUsd = moneda === 'USD' ? totalOrdenCompra : totalOrdenCompra / 1450;
-    if (equivUsd <= 2500) {
-      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[0]);
-    } else if (equivUsd <= 10000) {
-      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[1]);
-    } else {
-      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[2]);
+    if (equivUsd <= 2500) return NIVELES_AUTORIZACION_MONTO[0];
+    if (equivUsd <= 10000) return NIVELES_AUTORIZACION_MONTO[1];
+    return NIVELES_AUTORIZACION_MONTO[2];
+  }, [totalOrdenCompra, moneda]);
+
+  const opcionesFormasPago: OpcionSelectPortal[] = useMemo(() => {
+    const lista = [...formasPagoConfig];
+    if (formaPago && !lista.includes(formaPago)) {
+      lista.unshift(formaPago);
     }
-  }, [totalOrdenCompra, moneda, ocEditando]);
+    return lista.map((fp) => ({ valor: fp, etiqueta: fp }));
+  }, [formasPagoConfig, formaPago]);
 
   if (!abierto || !montado) return null;
 
@@ -590,7 +606,7 @@ export default function ModalOrdenCompra({
     setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
   };
 
-  // Analiza el presupuesto 100% en memoria local sin subir ni guardar el archivo pesado en Supabase
+  // Analiza el presupuesto 100% en memoria local sin subir ni guardar el archivo en Supabase
   const procesarPresupuestoLocalSinSubir = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -664,7 +680,7 @@ export default function ModalOrdenCompra({
 
       if (resumenDetectado.length > 0) {
         setInfoLectura(
-          `Lectura local completada (${file.name} no se almacena en la nube): ${resumenDetectado.join(
+          `Lectura local completada (${file.name} no se sube a la nube): ${resumenDetectado.join(
             ' · '
           )}`
         );
@@ -1014,15 +1030,6 @@ export default function ModalOrdenCompra({
     etiqueta: eq.nombre,
     subtitulo: eq.rol || 'Administración',
   }));
-
-  // Asegurar que si la OC editando tenía una forma de pago histórica no listada, también aparezca
-  const opcionesFormasPago: OpcionSelectPortal[] = useMemo(() => {
-    const lista = [...formasPagoConfig];
-    if (formaPago && !lista.includes(formaPago)) {
-      lista.unshift(formaPago);
-    }
-    return lista.map((fp) => ({ valor: fp, etiqueta: fp }));
-  }, [formasPagoConfig, formaPago]);
 
   return (
     <>
@@ -1690,9 +1697,20 @@ export default function ModalOrdenCompra({
 
                   {/* FIRMAS DE APROBACIÓN INTERNA */}
                   <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
-                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
-                      Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
+                        Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
+                      </div>
+                      {nivelAutorizacion !== nivelAutorizacionSugerido && (
+                        <button
+                          type="button"
+                          onClick={() => setNivelAutorizacion(nivelAutorizacionSugerido)}
+                          className="text-[10px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
+                        >
+                          Aplicar nivel sugerido según monto
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
