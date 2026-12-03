@@ -1,1511 +1,1613 @@
 "use client";
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { moverAPapelera } from '@/lib/papelera';
-import ModalCompraPedido from '@/components/ModalCompraPedido';
-import ModalOrdenCompra from '@/components/ModalOrdenCompra';
+import {
+  extraerItemsPresupuestoPdf,
+  ItemPresupuestoDetectado,
+  ImpuestosPresupuestoDetectados,
+} from '@/lib/leerFacturaPdf';
+import { imprimirOrdenCompraDocumento } from '@/lib/imprimirOrdenCompraPdf';
+import { FORMAS_PAGO_DEFAULT } from '@/components/ModalAjustesEstudio';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
 import {
-  Plus,
-  Search,
-  FileText,
-  Trash2,
-  List,
-  PieChart,
-  CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ChevronLeft,
   X,
+  Upload,
+  Plus,
+  Trash2,
   Loader2,
-  SlidersHorizontal,
-  Lock,
-  Calendar,
-  ClipboardList,
-  ArrowRightCircle,
+  ChevronDown,
+  Sparkles,
+  Printer,
+  Building2,
+  FileSpreadsheet,
+  Eye,
+  Link2,
+  Receipt,
+  Truck,
+  ShieldCheck,
+  Check,
+  Package,
+  FileCheck,
 } from 'lucide-react';
 
-const COLORES_TORTA = [
-  '#3B82F6',
-  '#EF4444',
-  '#F59E0B',
-  '#10B981',
-  '#F97316',
-  '#06B6D4',
-  '#60A5FA',
-  '#F87171',
-  '#FBBF24',
-  '#34D399',
-  '#A78BFA',
-  '#F472B6',
-  '#93C5FD',
-  '#6EE7B7',
-  '#FCD34D',
-  '#CBD5E1',
-];
-
-const NOMBRES_MESES: Record<string, string> = {
-  '01': 'Enero',
-  '02': 'Febrero',
-  '03': 'Marzo',
-  '04': 'Abril',
-  '05': 'Mayo',
-  '06': 'Junio',
-  '07': 'Julio',
-  '08': 'Agosto',
-  '09': 'Septiembre',
-  '10': 'Octubre',
-  '11': 'Noviembre',
-  '12': 'Diciembre',
-};
-
-const ESTADOS_COMPRA = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago'];
-
-const COLUMNAS_COMPRAS_LIVIANAS =
-  'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, notas, detalle_oc, created_at';
-
-function obtenerEstiloEstadoCompra(estado: string): string {
-  switch (estado) {
-    case 'Entregado':
-    case 'Convertida en Compra':
-      return 'bg-emerald-950/70 border-emerald-700/50 text-emerald-300';
-    case 'En tránsito':
-    case 'Aprobada':
-      return 'bg-sky-950/70 border-sky-700/50 text-sky-300';
-    case 'Pendiente de pago':
-    case 'Cancelada':
-      return 'bg-rose-950/70 border-rose-800/60 text-rose-300';
-    default:
-      return 'bg-amber-950/60 border-amber-700/50 text-[#EAB308]';
-  }
+function numATextoArg(n: number): string {
+  if (!n) return '0,00';
+  return n.toLocaleString('es-AR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
-export default function ComprasClient({
-  comprasIniciales = [],
-  proyectos = [],
-  proveedores = [],
+const CONDICIONES_IVA = [
+  'Responsable Inscripto',
+  'Monotributista',
+  'Exento',
+  'Consumidor Final',
+];
+
+const ESTADOS_OC = ['Pendiente', 'Aprobada', 'Convertida en Compra', 'Cancelada'];
+
+const MODALIDADES_FLETE_OPCIONES = [
+  'Incluido en el precio (Bonificado)',
+  'A cargo de MB Arquitectura SA',
+  'Retira MB Arquitectura en depósito',
+  'A cotizar / Según remito',
+];
+
+const VALIDEZ_OFERTA_OPCIONES = [
+  '48 horas',
+  '7 días corridos',
+  '15 días corridos',
+  '30 días corridos',
+  'Precio cerrado / Acopio',
+];
+
+interface OpcionSelectPortal {
+  valor: string;
+  etiqueta: string;
+  subtitulo?: string;
+  badge?: string;
+}
+
+function SelectPortalOscuro({
+  valor,
+  placeholder,
+  opciones,
+  onChange,
+  accentColor = 'white',
 }: {
-  comprasIniciales: any[];
-  proyectos?: any[];
-  proveedores?: any[];
+  valor: string;
+  placeholder?: string;
+  opciones: OpcionSelectPortal[];
+  onChange: (nuevoValor: string) => void;
+  accentColor?: 'white' | 'lime' | 'gold';
 }) {
-  const router = useRouter();
-  const [montado, setMontado] = useState(false);
-  const [compras, setCompras] = useState<any[]>(comprasIniciales);
-  const [listaProyectos, setListaProyectos] = useState<any[]>(proyectos);
-  const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
+  const [abierto, setAbierto] = useState(false);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    abrirArriba: boolean;
+  }>({ top: 0, left: 0, width: 240, abrirArriba: false });
 
-  const [vista, setVista] = useState<'ordenes' | 'listado' | 'proveedores'>('listado');
-  const [proveedorExpandido, setProveedorExpandido] = useState<string | null>(null);
-  const [busqueda, setBusqueda] = useState('');
-  const [filtroProyecto, setFiltroProyecto] = useState('Todas');
-  const [filtroEstado, setFiltroEstado] = useState('Todos');
-  const [filtroMesAnio, setFiltroMesAnio] = useState('Todos');
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
-  const [vistaRestringida, setVistaRestringida] = useState(false);
-  const [paginaMovil, setPaginaMovil] = useState(1);
-  const [filasPorPaginaMovil, setFilasPorPaginaMovil] = useState(10);
-
-  const [modalCompra, setModalCompra] = useState(false);
-  const [compraEditando, setCompraEditando] = useState<any | null>(null);
-  const [ocParaConvertir, setOcParaConvertir] = useState<any | null>(null);
-
-  const [modalOc, setModalOc] = useState(false);
-  const [ocEditando, setOcEditando] = useState<any | null>(null);
-
-  const [cargandoPdfId, setCargandoPdfId] = useState<string | number | null>(null);
-  const [visorArchivo, setVisorArchivo] = useState<{ url: string; titulo: string } | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const recargarSoloComprasLivianas = async () => {
-    const { data: compData } = await supabase
-      .from('compras')
-      .select(COLUMNAS_COMPRAS_LIVIANAS)
-      .order('fecha', { ascending: false })
-      .order('created_at', { ascending: false });
-    if (Array.isArray(compData)) setCompras(compData);
-  };
-
-  useEffect(() => {
-    setMontado(true);
-    if (!comprasIniciales || comprasIniciales.length === 0) {
-      recargarSoloComprasLivianas();
-    }
-  }, []);
-
-  useEffect(() => {
-    setCompras(comprasIniciales);
-  }, [comprasIniciales]);
-
-  useEffect(() => {
-    if (Array.isArray(proyectos) && proyectos.length > 0) setListaProyectos(proyectos);
-  }, [proyectos]);
-
-  useEffect(() => {
-    if (Array.isArray(proveedores) && proveedores.length > 0) setListaProveedores(proveedores);
-  }, [proveedores]);
-
-  const mostrarToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3200);
-  };
-
-  // Separar Compras reales (gastos comprometidos) de Órdenes de Compra
-  const soloCompras = useMemo(
-    () => compras.filter((c) => c.tipo_comprobante !== 'Orden de Compra'),
-    [compras]
-  );
-
-  const soloOrdenesCompra = useMemo(
-    () => compras.filter((c) => c.tipo_comprobante === 'Orden de Compra'),
-    [compras]
-  );
-
-  const cambiarEstadoCompraRapido = async (
-    e: React.ChangeEvent<HTMLSelectElement>,
-    item: any
-  ) => {
-    e.stopPropagation();
-    const nuevoEstado = e.target.value;
-    const estadoAnterior = item.estado;
-
-    setCompras((prev) =>
-      prev.map((c) => (c.id === item.id ? { ...c, estado: nuevoEstado } : c))
-    );
-
-    const { error } = await supabase
-      .from('compras')
-      .update({ estado: nuevoEstado })
-      .eq('id', item.id);
-
-    if (error) {
-      setCompras((prev) =>
-        prev.map((c) => (c.id === item.id ? { ...c, estado: estadoAnterior } : c))
-      );
-      alert('Error al actualizar estado: ' + error.message);
-      return;
-    }
-
-    mostrarToast(`Estado actualizado a ${nuevoEstado}`);
-    router.refresh();
-  };
-
-  const abrirPdfBajoDemanda = async (e: React.MouseEvent, item: any) => {
-    e.stopPropagation();
-    if (item.archivo_url) {
-      setVisorArchivo({
-        url: item.archivo_url,
-        titulo: `${item.proveedor || 'Comprobante'} · ${item.nro_orden || item.concepto}`,
+  const toggleMenu = () => {
+    if (!abierto && btnRef.current) {
+      const rect = btnRef.current.getBoundingClientRect();
+      const espacioAbajo = window.innerHeight - rect.bottom;
+      const abrirArriba = espacioAbajo < 230 && rect.top > 230;
+      setCoords({
+        top: abrirArriba ? rect.top - 6 : rect.bottom + 6,
+        left: rect.left,
+        width: Math.max(rect.width, 220),
+        abrirArriba,
       });
-      return;
     }
-
-    setCargandoPdfId(item.id);
-    try {
-      const { data } = await supabase
-        .from('compras')
-        .select('archivo_url')
-        .eq('id', item.id)
-        .maybeSingle();
-
-      if (data?.archivo_url) {
-        setCompras((prev) =>
-          prev.map((c) => (c.id === item.id ? { ...c, archivo_url: data.archivo_url } : c))
-        );
-        setVisorArchivo({
-          url: data.archivo_url,
-          titulo: `${item.proveedor || 'Comprobante'} · ${item.nro_orden || item.concepto}`,
-        });
-      } else {
-        mostrarToast('Este registro no tiene archivo adjunto');
-      }
-    } finally {
-      setCargandoPdfId(null);
-    }
+    setAbierto((prev) => !prev);
   };
 
-  const abrirEdicionCompra = async (item: any) => {
-    setOcParaConvertir(null);
-    setCompraEditando(item);
-    setModalCompra(true);
-    if (!item.archivo_url && item.id) {
-      const { data } = await supabase
-        .from('compras')
-        .select('archivo_url')
-        .eq('id', item.id)
-        .maybeSingle();
-      if (data?.archivo_url) {
-        setCompraEditando((prev: any) =>
-          prev && prev.id === item.id ? { ...prev, archivo_url: data.archivo_url } : prev
-        );
+  useEffect(() => {
+    if (!abierto) return;
+    const cerrar = (e: MouseEvent) => {
+      if (
+        btnRef.current &&
+        !btnRef.current.contains(e.target as Node) &&
+        menuRef.current &&
+        !menuRef.current.contains(e.target as Node)
+      ) {
+        setAbierto(false);
       }
-    }
-  };
+    };
+    const cerrarScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setAbierto(false);
+    };
+    document.addEventListener('mousedown', cerrar);
+    window.addEventListener('scroll', cerrarScroll, true);
+    window.addEventListener('resize', cerrarScroll);
+    return () => {
+      document.removeEventListener('mousedown', cerrar);
+      window.removeEventListener('scroll', cerrarScroll, true);
+      window.removeEventListener('resize', cerrarScroll);
+    };
+  }, [abierto]);
 
-  const abrirEdicionOc = async (item: any) => {
-    setOcEditando(item);
-    setModalOc(true);
-    if (!item.archivo_url && item.id) {
-      const { data } = await supabase
-        .from('compras')
-        .select('archivo_url')
-        .eq('id', item.id)
-        .maybeSingle();
-      if (data?.archivo_url) {
-        setOcEditando((prev: any) =>
-          prev && prev.id === item.id ? { ...prev, archivo_url: data.archivo_url } : prev
-        );
-      }
-    }
-  };
-
-  const opcionesMesAnio = useMemo(() => {
-    const setPeriodos = new Set<string>();
-    for (const c of compras) {
-      const f = String(c.fecha || '').trim();
-      if (/^\d{4}-\d{2}/.test(f)) {
-        setPeriodos.add(f.slice(0, 7));
-      }
-    }
-    return Array.from(setPeriodos)
-      .sort((a, b) => b.localeCompare(a))
-      .map((ym) => {
-        const [anio, mes] = ym.split('-');
-        return {
-          valor: ym,
-          etiqueta: `${NOMBRES_MESES[mes] || mes} ${anio}`,
-        };
-      });
-  }, [compras]);
-
-  const eliminarCompraDirecto = async (e: React.MouseEvent, item: any) => {
-    e.stopPropagation();
-    try {
-      const { data: fullRow } = await supabase
-        .from('compras')
-        .select('*')
-        .eq('id', item.id)
-        .maybeSingle();
-
-      await moverAPapelera({
-        tabla: 'compras',
-        modulo:
-          item.tipo_comprobante === 'Orden de Compra'
-            ? 'Órdenes de Compra'
-            : 'Compras y Pedidos',
-        titulo: `${item.proveedor || 'Proveedor'} · ${item.concepto || ''}`,
-        subtitulo: item.nro_orden || '',
-        registro: fullRow || item,
-      });
-      setCompras((prev) => prev.filter((c) => c.id !== item.id));
-      mostrarToast('Registro enviado a papelera');
-      router.refresh();
-    } catch (err: any) {
-      alert('Error al enviar a papelera: ' + err.message);
-    }
-  };
-
-  const comprasFiltradas = useMemo(() => {
-    return soloCompras.filter((c) => {
-      const q = busqueda.trim().toLowerCase();
-      if (q) {
-        const txt = `${c.concepto || ''} ${c.proveedor || ''} ${c.nro_orden || ''} ${
-          c.proyecto_codigo || ''
-        } ${c.proyecto_nombre || ''}`.toLowerCase();
-        if (!txt.includes(q)) return false;
-      }
-      if (filtroProyecto !== 'Todas' && c.proyecto_codigo !== filtroProyecto) return false;
-      if (filtroEstado !== 'Todos' && c.estado !== filtroEstado) return false;
-      if (filtroMesAnio !== 'Todos' && !String(c.fecha || '').startsWith(filtroMesAnio)) {
-        return false;
-      }
-      return true;
-    });
-  }, [soloCompras, busqueda, filtroProyecto, filtroEstado, filtroMesAnio]);
-
-  const ordenesFiltradas = useMemo(() => {
-    return soloOrdenesCompra.filter((c) => {
-      const q = busqueda.trim().toLowerCase();
-      if (q) {
-        const txt = `${c.concepto || ''} ${c.proveedor || ''} ${c.nro_orden || ''} ${
-          c.proyecto_codigo || ''
-        } ${c.proyecto_nombre || ''}`.toLowerCase();
-        if (!txt.includes(q)) return false;
-      }
-      if (filtroProyecto !== 'Todas' && c.proyecto_codigo !== filtroProyecto) return false;
-      if (filtroMesAnio !== 'Todos' && !String(c.fecha || '').startsWith(filtroMesAnio)) {
-        return false;
-      }
-      return true;
-    });
-  }, [soloOrdenesCompra, busqueda, filtroProyecto, filtroMesAnio]);
-
-  const totalPaginasMovil = Math.max(1, Math.ceil(comprasFiltradas.length / filasPorPaginaMovil));
-  const paginaSeguraMovil = Math.min(paginaMovil, totalPaginasMovil);
-  const inicioIdxMovil = (paginaSeguraMovil - 1) * filasPorPaginaMovil;
-  const comprasPaginadasMovil = comprasFiltradas.slice(
-    inicioIdxMovil,
-    inicioIdxMovil + filasPorPaginaMovil
-  );
-
-  const filtrosActivosCount =
-    (filtroProyecto !== 'Todas' ? 1 : 0) +
-    (filtroEstado !== 'Todos' ? 1 : 0) +
-    (filtroMesAnio !== 'Todos' ? 1 : 0);
-
-  const totalUsdFiltrado = useMemo(() => {
-    return comprasFiltradas.reduce((acc, c) => {
-      const signo = c.tipo_comprobante === 'Nota de Crédito' ? -1 : 1;
-      const usd =
-        String(c.moneda || '').toUpperCase() === 'USD'
-          ? Number(c.importe || 0)
-          : Number(c.importe_usd || 0);
-      return acc + signo * usd;
-    }, 0);
-  }, [comprasFiltradas]);
-
-  const resumenPorProveedor = useMemo(() => {
-    const mapa = new Map<
-      string,
-      {
-        proveedor: string;
-        netoArs: number;
-        netoUsd: number;
-        cantidadPedidos: number;
-        comprasLista: any[];
-      }
-    >();
-
-    for (const c of comprasFiltradas) {
-      const nombre = String(c.proveedor || 'Sin proveedor').trim();
-      const signo = c.tipo_comprobante === 'Nota de Crédito' ? -1 : 1;
-      const mon = String(c.moneda || 'ARS').toUpperCase();
-      const imp = Number(c.importe || 0);
-      const cot = Number(c.valor_usd || 1450) || 1450;
-      const ars = signo * (mon === 'ARS' ? imp : imp * cot);
-      const usd = signo * (mon === 'USD' ? imp : Number(c.importe_usd || imp / cot));
-
-      const actual = mapa.get(nombre) || {
-        proveedor: nombre,
-        netoArs: 0,
-        netoUsd: 0,
-        cantidadPedidos: 0,
-        comprasLista: [],
-      };
-      actual.netoArs += ars;
-      actual.netoUsd += usd;
-      actual.cantidadPedidos += 1;
-      actual.comprasLista.push(c);
-      mapa.set(nombre, actual);
-    }
-
-    const lista = Array.from(mapa.values()).sort((a, b) => b.netoUsd - a.netoUsd);
-    const totalUsdPositivo = lista.reduce((acc, i) => acc + Math.max(0, i.netoUsd), 0);
-
-    return lista.map((item, idx) => ({
-      ...item,
-      porcentaje:
-        totalUsdPositivo > 0 ? (Math.max(0, item.netoUsd) / totalUsdPositivo) * 100 : 0,
-      color: COLORES_TORTA[idx % COLORES_TORTA.length],
-    }));
-  }, [comprasFiltradas]);
-
-  const proveedorSeleccionadoObj = useMemo(
-    () => resumenPorProveedor.find((r) => r.proveedor === proveedorExpandido) || null,
-    [resumenPorProveedor, proveedorExpandido]
-  );
-
-  const totalArsProveedores = useMemo(
-    () => resumenPorProveedor.reduce((acc, r) => acc + r.netoArs, 0),
-    [resumenPorProveedor]
-  );
-
-  const conicGradientTorta = useMemo(() => {
-    if (resumenPorProveedor.length === 0) return 'conic-gradient(#333 0% 100%)';
-    let acumulado = 0;
-    const segmentos = resumenPorProveedor.map((item) => {
-      const inicio = acumulado;
-      acumulado += item.porcentaje;
-      return `${item.color} ${inicio.toFixed(2)}% ${acumulado.toFixed(2)}%`;
-    });
-    return `conic-gradient(${segmentos.join(', ')})`;
-  }, [resumenPorProveedor]);
+  const seleccionada = opciones.find((o) => o.valor === valor);
+  const textoColor =
+    accentColor === 'lime'
+      ? 'text-[#D4EE36]'
+      : accentColor === 'gold'
+      ? 'text-[#EAB308]'
+      : 'text-white';
 
   return (
-    <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
-      {/* ENCABEZADO */}
-      <div className="flex flex-wrap justify-between items-start gap-4 mb-5">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-white">Compras y Pedidos</h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Órdenes de compra, acopio de materiales, facturas adjuntas y enlaces Drive vinculados a
-            proyectos
-          </p>
-        </div>
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        onClick={toggleMenu}
+        className={`w-full bg-[#141414] border transition-colors rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer ${
+          abierto
+            ? 'border-[#EAB308] ring-1 ring-[#EAB308]/40'
+            : 'border-gray-700 hover:border-gray-500'
+        }`}
+      >
+        <span className={`truncate ${seleccionada ? textoColor : 'text-gray-400'}`}>
+          {seleccionada ? seleccionada.etiqueta : placeholder || 'Seleccionar...'}
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-gray-400 flex-shrink-0 transition-transform ${
+            abierto ? 'rotate-180 text-[#EAB308]' : ''
+          }`}
+        />
+      </button>
 
-        <div className="hidden md:flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setOcEditando(null);
-              setModalOc(true);
-            }}
-            className="bg-[#242424] hover:bg-white/10 border border-[#D4EE36]/50 text-[#D4EE36] px-4 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow"
-          >
-            <ClipboardList className="w-4 h-4" /> Nueva Orden de Compra
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCompraEditando(null);
-              setOcParaConvertir(null);
-              setModalCompra(true);
-            }}
-            className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl font-bold text-xs inline-flex items-center gap-2 cursor-pointer shadow-lg"
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" /> Nueva compra / factura
-          </button>
-        </div>
-      </div>
-
-      {/* VISTA MÓVIL NATIVA (< 768px) */}
-      <div className="md:hidden bg-[#181818] border border-white/10 rounded-2xl p-4 space-y-4">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={busqueda}
-              onChange={(e) => {
-                setBusqueda(e.target.value);
-                setPaginaMovil(1);
-              }}
-              placeholder="Buscar por concepto, código de or..."
-              className="w-full bg-[#121212] border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-400"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => setFiltrosMovilAbiertos((prev) => !prev)}
-            className={`px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0 transition-colors ${
-              filtrosMovilAbiertos || filtrosActivosCount > 0
-                ? 'bg-[#D4EE36]/15 border-[#D4EE36] text-[#D4EE36]'
-                : 'bg-[#121212] border-white/10 text-gray-200'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            Filtros{filtrosActivosCount > 0 ? ` (${filtrosActivosCount})` : ''}
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setOcEditando(null);
-              setModalOc(true);
-            }}
-            className="px-3 py-2 rounded-xl bg-[#242424] border border-[#D4EE36]/40 text-[#D4EE36] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <ClipboardList className="w-3.5 h-3.5" /> + Orden Compra
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVistaRestringida(!vistaRestringida)}
-            className={`px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-              vistaRestringida
-                ? 'bg-[#D4EE36]/15 border-[#D4EE36]/40 text-[#D4EE36]'
-                : 'bg-[#121212] border-white/10 text-gray-200'
-            }`}
-          >
-            <Lock className="w-3.5 h-3.5" />
-            {vistaRestringida ? 'Mostrar importes' : 'Restringir vista'}
-          </button>
-        </div>
-
-        {filtrosMovilAbiertos && (
-          <div className="space-y-2.5 pt-2 border-t border-white/10">
-            <select
-              value={filtroProyecto}
-              onChange={(e) => {
-                setFiltroProyecto(e.target.value);
-                setPaginaMovil(1);
-              }}
-              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
-            >
-              <option value="Todas">Obra: Todas</option>
-              {listaProyectos.map((p) => (
-                <option key={p.codigo} value={p.codigo}>
-                  {p.codigo} · {p.nombre}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={filtroEstado}
-              onChange={(e) => {
-                setFiltroEstado(e.target.value);
-                setPaginaMovil(1);
-              }}
-              className="w-full bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
-            >
-              <option value="Todos">Estado: Todos</option>
-              {ESTADOS_COMPRA.map((est) => (
-                <option key={est} value={est}>
-                  {est}
-                </option>
-              ))}
-            </select>
-
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
-              <select
-                value={filtroMesAnio}
-                onChange={(e) => {
-                  setFiltroMesAnio(e.target.value);
-                  setPaginaMovil(1);
-                }}
-                className="flex-1 bg-[#121212] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-white"
-              >
-                <option value="Todos">Periodo: Todos</option>
-                {opcionesMesAnio.map((op) => (
-                  <option key={op.valor} value={op.valor}>
-                    {op.etiqueta}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        )}
-
-        <div className="divide-y divide-white/10 border-t border-white/10">
-          {comprasPaginadasMovil.length === 0 ? (
-            <div className="py-8 text-center text-xs text-gray-400">
-              No hay compras registradas con este filtro.
-            </div>
-          ) : (
-            comprasPaginadasMovil.map((c) => {
-              const mon = String(c.moneda || 'ARS').toUpperCase();
-              const impFmt = `${mon} $${Number(c.importe || 0).toLocaleString('es-AR', {
-                maximumFractionDigits: 2,
-              })}`;
-
-              return (
-                <div
-                  key={c.id}
-                  onClick={() => abrirEdicionCompra(c)}
-                  className="py-4 flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-extrabold text-white truncate">
-                        {c.concepto || c.proveedor || 'Compra'}
-                      </span>
-                      <span className="text-xs font-extrabold text-white flex-shrink-0">
-                        {vistaRestringida ? '••••••' : impFmt}
-                      </span>
-                    </div>
-                    <div className="text-xs text-gray-400 mt-1 leading-snug">
-                      {c.proyecto_codigo || 'General'} · {c.estado || 'Encargado'}
-                      {c.estado === 'Pendiente de pago' && !vistaRestringida
-                        ? ` · Saldo ${impFmt}`
-                        : ''}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        abrirEdicionCompra(c);
-                      }}
-                      className="px-3 py-2 rounded-xl bg-[#242424] border border-white/10 text-xs font-bold text-white cursor-pointer"
-                    >
-                      Abrir ficha
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => eliminarCompraDirecto(e, c)}
-                      className="p-2 rounded-xl bg-[#242424] border border-white/10 text-gray-400 hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        <div className="pt-3 border-t border-white/10 space-y-2.5 text-xs text-gray-400">
-          <div className="flex items-center gap-2">
-            <span>
-              Mostrando{' '}
-              <strong className="text-white">
-                {comprasFiltradas.length === 0 ? 0 : inicioIdxMovil + 1}–
-                {Math.min(inicioIdxMovil + filasPorPaginaMovil, comprasFiltradas.length)}
-              </strong>{' '}
-              de <strong className="text-white">{comprasFiltradas.length}</strong>
-            </span>
-            <span>·</span>
-            <span>Filas por página:</span>
-            <select
-              value={filasPorPaginaMovil}
-              onChange={(e) => {
-                setFilasPorPaginaMovil(Number(e.target.value));
-                setPaginaMovil(1);
-              }}
-              className="bg-[#121212] border border-white/10 rounded-lg px-2 py-1 text-xs font-bold text-white"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={paginaSeguraMovil <= 1}
-              onClick={() => setPaginaMovil((p) => Math.max(1, p - 1))}
-              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
-            </button>
-            <span className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold">
-              Página {paginaSeguraMovil}
-            </span>
-            <button
-              type="button"
-              disabled={paginaSeguraMovil >= totalPaginasMovil}
-              onClick={() => setPaginaMovil((p) => Math.min(totalPaginasMovil, p + 1))}
-              className="px-3 py-1.5 rounded-xl bg-[#121212] border border-white/10 text-xs font-semibold text-gray-300 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-            >
-              Siguiente <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setCompraEditando(null);
-            setOcParaConvertir(null);
-            setModalCompra(true);
-          }}
-          className="fixed bottom-24 right-4 z-40 bg-[#D4EE36] text-black px-4 py-3 rounded-2xl font-extrabold text-xs inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[2.5]" /> Nueva compra
-        </button>
-      </div>
-
-      {/* CONTENEDOR DESKTOP (>= 768px) */}
-      <div className="hidden md:block">
-        {/* SELECTOR DE VISTA (3 PESTAÑAS — ORDEN DE COMPRA A LA IZQUIERDA) */}
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-5">
-          <div className="bg-[#242424] border border-white/10 rounded-xl p-1 inline-flex gap-1">
-            <button
-              type="button"
-              onClick={() => setVista('ordenes')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                vista === 'ordenes' ? 'bg-[#EAB308] text-black' : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <ClipboardList className="w-3.5 h-3.5" /> Listado de Orden de Compra (
-              {soloOrdenesCompra.length})
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setVista('listado')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                vista === 'listado' ? 'bg-[#EAB308] text-black' : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" /> Listado de Compras
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setVista('proveedores')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                vista === 'proveedores'
-                  ? 'bg-[#EAB308] text-black'
-                  : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <PieChart className="w-3.5 h-3.5" /> Resumen por Proveedor
-            </button>
-          </div>
-        </div>
-
-        {/* FILTROS */}
-        <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 mb-6 flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por concepto, proveedor, N° factura/OC u obra..."
-              className="w-full bg-[#181818] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-gray-400"
-            />
-          </div>
-
-          <select
-            value={filtroMesAnio}
-            onChange={(e) => setFiltroMesAnio(e.target.value)}
-            className="bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-          >
-            <option value="Todos">Mes / Año: Todos</option>
-            {opcionesMesAnio.map((op) => (
-              <option key={op.valor} value={op.valor}>
-                {op.etiqueta}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={filtroProyecto}
-            onChange={(e) => setFiltroProyecto(e.target.value)}
-            className="bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-          >
-            <option value="Todas">Obra: Todas</option>
-            {listaProyectos.map((p) => (
-              <option key={p.codigo} value={p.codigo}>
-                {p.codigo} · {p.nombre}
-              </option>
-            ))}
-          </select>
-
-          {vista === 'listado' && (
-            <select
-              value={filtroEstado}
-              onChange={(e) => setFiltroEstado(e.target.value)}
-              className="bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-            >
-              <option value="Todos">Estado: Todos</option>
-              <option value="Entregado">Entregado</option>
-              <option value="Encargado">Encargado</option>
-              <option value="En tránsito">En tránsito</option>
-              <option value="Pendiente de pago">Pendiente de pago</option>
-            </select>
-          )}
-
-          <div className="bg-[#181818] border border-white/10 rounded-xl px-4 py-2 text-right">
-            <div className="text-[10px] font-bold uppercase text-gray-400">
-              TOTAL COMPRAS EQUIV. USD
-            </div>
-            <div className="text-sm font-extrabold text-[#EAB308]">
-              USD $
-              {totalUsdFiltrado.toLocaleString('es-AR', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* VISTA 1: LISTADO DE ORDEN DE COMPRA */}
-        {vista === 'ordenes' && (
-          <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
-            <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-              <div>
-                <h2 className="text-sm font-extrabold text-white">
-                  Órdenes de Compra Emitidas ({ordenesFiltradas.length})
-                </h2>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  Las órdenes emitidas no comprometen gasto hasta convertirse en factura/compra real
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOcEditando(null);
-                  setModalOc(true);
-                }}
-                className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
-              >
-                <Plus className="w-4 h-4 stroke-[2.5]" /> Crear Orden de Compra
-              </button>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                    <th className="py-3 px-3">N° OC / FECHA</th>
-                    <th className="py-3 px-3">PROYECTO</th>
-                    <th className="py-3 px-3">PROVEEDOR / MATERIALES</th>
-                    <th className="py-3 px-3">IMPORTE TOTAL</th>
-                    <th className="py-3 px-3">ESTADO OC</th>
-                    <th className="py-3 px-3 text-right">ACCIONES</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 text-xs">
-                  {ordenesFiltradas.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-gray-400">
-                        Todavía no hay Órdenes de Compra emitidas. Hacé clic en "Crear Orden de Compra".
-                      </td>
-                    </tr>
-                  ) : (
-                    ordenesFiltradas.map((oc) => {
-                      const cantItems = Array.isArray(oc.detalle_oc?.items)
-                        ? oc.detalle_oc.items.length
-                        : 0;
-                      const convertida = oc.estado === 'Convertida en Compra';
-
-                      return (
-                        <tr
-                          key={oc.id}
-                          onClick={() => abrirEdicionOc(oc)}
-                          className="hover:bg-white/5 transition-colors cursor-pointer"
-                        >
-                          <td className="py-3.5 px-3">
-                            <div className="font-extrabold text-[#D4EE36]">
-                              {oc.nro_orden || 'OC-S/N'}
-                            </div>
-                            <div className="text-[11px] text-gray-400">{oc.fecha || '—'}</div>
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            {oc.proyecto_codigo ? (
-                              <div>
-                                <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-extrabold">
-                                  {oc.proyecto_codigo}
-                                </span>
-                                <div className="text-[11px] text-gray-300 mt-0.5">
-                                  {oc.proyecto_nombre || ''}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-gray-400">General</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-white">{oc.proveedor}</div>
-                            <div className="text-[11px] text-gray-400">
-                              {oc.concepto}
-                              {cantItems > 0 ? ` (${cantItems} ítems)` : ''}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3 font-extrabold text-white">
-                            {String(oc.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
-                            {Number(oc.importe || 0).toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            <span
-                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] ${obtenerEstiloEstadoCompra(
-                                oc.estado || 'Pendiente'
-                              )}`}
-                            >
-                              {oc.estado || 'Pendiente'}
-                            </span>
-                          </td>
-
-                          <td
-                            className="py-3.5 px-3 text-right"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="inline-flex items-center justify-end gap-2">
-                              {!convertida && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCompraEditando(null);
-                                    setOcParaConvertir(oc);
-                                    setModalCompra(true);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                                  title="Registrar compra/factura precargando esta Orden de Compra"
-                                >
-                                  <ArrowRightCircle className="w-3.5 h-3.5" /> Cargar Compra
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={(e) => abrirPdfBajoDemanda(e, oc)}
-                                className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                {cargandoPdfId === oc.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <FileText className="w-3.5 h-3.5" />
-                                )}
-                                Presup.
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={(e) => eliminarCompraDirecto(e, oc)}
-                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* VISTA 2: LISTADO DE COMPRAS */}
-        {vista === 'listado' && (
-          <div className="bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl">
-            <h2 className="text-sm font-extrabold text-white mb-4">
-              Registros de Compras ({comprasFiltradas.length})
-            </h2>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                    <th className="py-3 px-3">FECHA / FACTURA</th>
-                    <th className="py-3 px-3">PROYECTO</th>
-                    <th className="py-3 px-3">PROVEEDOR / CONCEPTO</th>
-                    <th className="py-3 px-3">IMPORTE ORIGINAL</th>
-                    <th className="py-3 px-3">EQUIV. USD</th>
-                    <th className="py-3 px-3">ESTADO</th>
-                    <th className="py-3 px-3 text-right">COMPROBANTE</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 text-xs">
-                  {comprasFiltradas.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-gray-400">
-                        No hay compras que coincidan con los filtros seleccionados.
-                      </td>
-                    </tr>
-                  ) : (
-                    comprasFiltradas.map((c) => {
-                      const esNc = c.tipo_comprobante === 'Nota de Crédito';
-                      return (
-                        <tr
-                          key={c.id}
-                          onClick={() => abrirEdicionCompra(c)}
-                          className="hover:bg-white/5 transition-colors cursor-pointer"
-                        >
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-white">{c.fecha || '—'}</div>
-                            <div className="text-[11px] text-gray-400 flex items-center gap-1.5">
-                              <span>{c.nro_orden || '—'}</span>
-                              {esNc && (
-                                <span className="px-1.5 py-0.2 rounded bg-emerald-950/80 border border-emerald-700/50 text-emerald-400 text-[9px] font-extrabold">
-                                  NC
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            {c.proyecto_codigo ? (
-                              <div>
-                                <span className="bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] px-2 py-0.5 rounded text-[10px] font-extrabold">
-                                  {c.proyecto_codigo}
-                                </span>
-                                <div className="text-[11px] text-gray-300 mt-0.5">
-                                  {c.proyecto_nombre || ''}
-                                </div>
-                              </div>
-                            ) : (
-                              <span className="text-gray-400">General</span>
-                            )}
-                          </td>
-
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-white">{c.proveedor}</div>
-                            <div className="text-[11px] text-gray-400">{c.concepto}</div>
-                          </td>
-
-                          <td
-                            className={`py-3.5 px-3 font-extrabold ${
-                              esNc ? 'text-emerald-400' : 'text-white'
-                            }`}
-                          >
-                            {esNc ? '-' : ''}
-                            {String(c.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
-                            {Number(c.importe || 0).toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-
-                          <td
-                            className={`py-3.5 px-3 font-extrabold ${
-                              esNc ? 'text-emerald-400' : 'text-[#EAB308]'
-                            }`}
-                          >
-                            {esNc ? '-' : ''}USD $
-                            {Number(
-                              String(c.moneda || '').toUpperCase() === 'USD'
-                                ? c.importe || 0
-                                : c.importe_usd || 0
-                            ).toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-
-                          <td
-                            className="py-3.5 px-3"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <select
-                              value={c.estado || 'Encargado'}
-                              onClick={(e) => e.stopPropagation()}
-                              onChange={(e) => cambiarEstadoCompraRapido(e, c)}
-                              className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
-                                c.estado || 'Encargado'
-                              )}`}
-                            >
-                              {ESTADOS_COMPRA.map((est) => (
-                                <option key={est} value={est} className="bg-[#181818] text-white">
-                                  {est}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-
-                          <td className="py-3.5 px-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => abrirPdfBajoDemanda(e, c)}
-                                className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                {cargandoPdfId === c.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <FileText className="w-3.5 h-3.5" />
-                                )}
-                                PDF
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={(e) => eliminarCompraDirecto(e, c)}
-                                title="Eliminar compra (enviar a papelera)"
-                                className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* VISTA 3: RESUMEN POR PROVEEDOR */}
-        {vista === 'proveedores' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-6 bg-[#242424] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
-                <div className="px-5 py-4 border-b border-white/10 flex justify-between items-center">
-                  <h2 className="text-sm font-extrabold text-white">
-                    Totales por Proveedor ({resumenPorProveedor.length})
-                  </h2>
-                  <span className="text-[11px] text-gray-400">
-                    Tocá un proveedor para desplegar sus compras
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#181818] border-b border-white/10 text-[11px] font-bold uppercase text-gray-300">
-                        <th className="py-3 px-4">PROVEEDOR</th>
-                        <th className="py-3 px-4 text-right">NETO</th>
-                        <th className="py-3 px-4 text-right">NETO USD</th>
-                        <th className="py-3 px-3 text-right">%</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10">
-                      {resumenPorProveedor.length === 0 ? (
-                        <tr>
-                          <td colSpan={4} className="py-8 text-center text-gray-400">
-                            Sin datos de compras para agrupar.
-                          </td>
-                        </tr>
-                      ) : (
-                        resumenPorProveedor.map((row) => {
-                          const activo = proveedorExpandido === row.proveedor;
-                          return (
-                            <tr
-                              key={row.proveedor}
-                              onClick={() =>
-                                setProveedorExpandido((prev) =>
-                                  prev === row.proveedor ? null : row.proveedor
-                                )
-                              }
-                              className={`transition-colors cursor-pointer ${
-                                activo ? 'bg-[#EAB308]/10' : 'hover:bg-white/5'
-                              }`}
-                            >
-                              <td className="py-2.5 px-4 font-bold text-white flex items-center gap-2 cursor-pointer">
-                                {activo ? (
-                                  <ChevronDown className="w-3.5 h-3.5 text-[#EAB308] flex-shrink-0" />
-                                ) : (
-                                  <ChevronRight className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                                )}
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                                  style={{ backgroundColor: row.color }}
-                                />
-                                <span className="truncate">{row.proveedor}</span>
-                              </td>
-                              <td className="py-2.5 px-4 text-right font-semibold text-gray-200 cursor-pointer">
-                                ${' '}
-                                {row.netoArs.toLocaleString('es-AR', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td className="py-2.5 px-4 text-right font-extrabold text-[#EAB308] cursor-pointer">
-                                USD $
-                                {row.netoUsd.toLocaleString('es-AR', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3 text-right text-gray-400 font-bold cursor-pointer">
-                                {row.porcentaje.toFixed(1)}%
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                    {resumenPorProveedor.length > 0 && (
-                      <tfoot>
-                        <tr className="bg-[#181818] border-t border-white/15 font-extrabold text-xs">
-                          <td className="py-3 px-4 text-white">TOTAL GENERAL</td>
-                          <td className="py-3 px-4 text-right text-white">
-                            ${' '}
-                            {totalArsProveedores.toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-                          <td className="py-3 px-4 text-right text-emerald-400">
-                            USD $
-                            {totalUsdFiltrado.toLocaleString('es-AR', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })}
-                          </td>
-                          <td className="py-3 px-3 text-right text-white">100%</td>
-                        </tr>
-                      </tfoot>
-                    )}
-                  </table>
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 bg-[#242424] border border-white/10 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">
-                    Participación de Compras por Proveedor (%)
-                  </h2>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Distribución porcentual sobre el total invertido en USD
-                  </p>
-                </div>
-
-                <div className="my-6 flex flex-col items-center justify-center">
-                  <div
-                    className="w-64 h-64 rounded-full shadow-2xl border-4 border-[#181818] transition-all"
-                    style={{ background: conicGradientTorta }}
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-4 border-t border-white/10 max-h-48 overflow-y-auto">
-                  {resumenPorProveedor.map((item) => {
-                    const activo = proveedorExpandido === item.proveedor;
-                    return (
-                      <button
-                        type="button"
-                        key={item.proveedor}
-                        onClick={() =>
-                          setProveedorExpandido((prev) =>
-                            prev === item.proveedor ? null : item.proveedor
-                          )
-                        }
-                        className={`flex items-center justify-between gap-2 border rounded-lg px-2.5 py-1.5 text-[11px] cursor-pointer transition-colors ${
-                          activo
-                            ? 'bg-[#EAB308]/15 border-[#EAB308]'
-                            : 'bg-[#181818] border-white/10 hover:border-white/25'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5 truncate text-gray-200 font-semibold">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          <span className="truncate">{item.proveedor}</span>
-                        </span>
-                        <span className="font-extrabold text-white flex-shrink-0">
-                          {item.porcentaje.toFixed(1)}%
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {proveedorSeleccionadoObj && (
-              <div className="bg-[#242424] border border-[#EAB308]/50 rounded-2xl p-6 shadow-xl">
-                <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-                  <div>
-                    <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                      <span
-                        className="w-3 h-3 rounded-full"
-                        style={{ backgroundColor: proveedorSeleccionadoObj.color }}
-                      />
-                      Compras realizadas a {proveedorSeleccionadoObj.proveedor} (
-                      {proveedorSeleccionadoObj.comprasLista.length})
-                    </h3>
-                    <p className="text-xs text-gray-400 mt-0.5">
-                      Total neto: ARS ${' '}
-                      {proveedorSeleccionadoObj.netoArs.toLocaleString('es-AR', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}{' '}
-                      · USD $
-                      {proveedorSeleccionadoObj.netoUsd.toLocaleString('es-AR', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setProveedorExpandido(null)}
-                    className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-bold text-gray-300 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" /> Cerrar detalle
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                        <th className="py-3 px-3">FECHA / FACTURA</th>
-                        <th className="py-3 px-3">PROYECTO</th>
-                        <th className="py-3 px-3">PROVEEDOR / CONCEPTO</th>
-                        <th className="py-3 px-3">IMPORTE ORIGINAL</th>
-                        <th className="py-3 px-3">EQUIV. USD</th>
-                        <th className="py-3 px-3">ESTADO</th>
-                        <th className="py-3 px-3 text-right">COMPROBANTE</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/10 text-xs">
-                      {proveedorSeleccionadoObj.comprasLista.map((c: any) => {
-                        const esNc = c.tipo_comprobante === 'Nota de Crédito';
-                        return (
-                          <tr
-                            key={c.id}
-                            onClick={() => abrirEdicionCompra(c)}
-                            className="hover:bg-white/5 transition-colors cursor-pointer"
-                          >
-                            <td className="py-3.5 px-3">
-                              <div className="font-bold text-white">{c.fecha || '—'}</div>
-                              <div className="text-[11px] text-gray-400 flex items-center gap-1.5">
-                                <span>{c.nro_orden || '—'}</span>
-                                {esNc && (
-                                  <span className="px-1.5 py-0.2 rounded bg-emerald-950/80 border border-emerald-700/50 text-emerald-400 text-[9px] font-extrabold">
-                                    NC
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-3">
-                              {c.proyecto_codigo ? (
-                                <div>
-                                  <span className="bg-[#D4EE36] text-black px-2.5 py-0.5 rounded-md text-[10px] font-extrabold">
-                                    {c.proyecto_codigo}
-                                  </span>
-                                  <div className="text-[11px] text-gray-300 mt-0.5">
-                                    {c.proyecto_nombre || ''}
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="text-gray-400">General</span>
-                              )}
-                            </td>
-
-                            <td className="py-3.5 px-3">
-                              <div className="font-bold text-white">{c.proveedor}</div>
-                              <div className="text-[11px] text-gray-400">{c.concepto}</div>
-                            </td>
-
-                            <td
-                              className={`py-3.5 px-3 font-extrabold ${
-                                esNc ? 'text-emerald-400' : 'text-white'
-                              }`}
-                            >
-                              {esNc ? '-' : ''}
-                              {String(c.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD $ ' : '$ '}
-                              {Number(c.importe || 0).toLocaleString('es-AR', {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </td>
-
-                            <td
-                              className={`py-3.5 px-3 font-extrabold ${
-                                esNc ? 'text-emerald-400' : 'text-[#D4EE36]'
-                              }`}
-                            >
-                              {esNc ? '-' : ''}USD $
-                              {Number(
-                                String(c.moneda || '').toUpperCase() === 'USD'
-                                  ? c.importe || 0
-                                  : c.importe_usd || 0
-                              ).toLocaleString('es-AR', {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}
-                            </td>
-
-                            <td
-                              className="py-3.5 px-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <select
-                                value={c.estado || 'Encargado'}
-                                onClick={(e) => e.stopPropagation()}
-                                onChange={(e) => cambiarEstadoCompraRapido(e, c)}
-                                className={`px-2.5 py-1 rounded-full border font-bold text-[11px] cursor-pointer outline-none transition-colors ${obtenerEstiloEstadoCompra(
-                                  c.estado || 'Encargado'
-                                )}`}
-                              >
-                                {ESTADOS_COMPRA.map((est) => (
-                                  <option key={est} value={est} className="bg-[#181818] text-white">
-                                    {est}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-
-                            <td className="py-3.5 px-3 text-right">
-                              <div className="inline-flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={(e) => abrirPdfBajoDemanda(e, c)}
-                                  className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/40 text-blue-400 hover:bg-blue-500/25 font-bold inline-flex items-center gap-1 cursor-pointer"
-                                >
-                                  {cargandoPdfId === c.id ? (
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  ) : (
-                                    <FileText className="w-3.5 h-3.5" />
-                                  )}
-                                  PDF
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => eliminarCompraDirecto(e, c)}
-                                  title="Eliminar compra (enviar a papelera)"
-                                  className="p-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/30 transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <VisorArchivoModal
-        abierto={Boolean(visorArchivo)}
-        url={visorArchivo?.url || ''}
-        titulo={visorArchivo?.titulo}
-        onClose={() => setVisorArchivo(null)}
-      />
-
-      <ModalCompraPedido
-        abierto={modalCompra}
-        onClose={() => {
-          setModalCompra(false);
-          setCompraEditando(null);
-          setOcParaConvertir(null);
-        }}
-        onGuardado={(msg) => {
-          mostrarToast(msg);
-          recargarSoloComprasLivianas();
-          router.refresh();
-        }}
-        compraEditando={compraEditando}
-        ordenCompraInicial={ocParaConvertir}
-        proyectos={listaProyectos}
-        proveedores={listaProveedores}
-      />
-
-      <ModalOrdenCompra
-        abierto={modalOc}
-        onClose={() => {
-          setModalOc(false);
-          setOcEditando(null);
-        }}
-        onGuardado={(msg) => {
-          mostrarToast(msg);
-          recargarSoloComprasLivianas();
-          router.refresh();
-        }}
-        ocEditando={ocEditando}
-        ordenesExistentes={soloOrdenesCompra}
-        proyectos={listaProyectos}
-        proveedores={listaProveedores}
-      />
-
-      {toast &&
-        montado &&
+      {abierto &&
+        typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed bottom-24 xl:bottom-8 left-1/2 -translate-x-1/2 bg-[#161616] border border-gray-700/80 shadow-2xl rounded-xl px-5 py-3.5 flex items-center gap-3 z-[9999]">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-            <span className="text-sm font-semibold text-white">{toast}</span>
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              top: coords.abrirArriba ? 'auto' : `${coords.top}px`,
+              bottom: coords.abrirArriba ? `${window.innerHeight - coords.top}px` : 'auto',
+              zIndex: 99999,
+            }}
+            className="bg-[#181818] border border-gray-600 rounded-xl shadow-[0_20px_50px_rgba(0,0,0,0.95)] py-1.5 max-h-56 overflow-y-auto [scrollbar-width:thin] [scrollbar-color:#4b5563_#181818]"
+          >
+            {opciones.length === 0 ? (
+              <div className="px-3.5 py-2.5 text-xs text-gray-400">Sin opciones disponibles</div>
+            ) : (
+              opciones.map((op) => {
+                const activo = op.valor === valor;
+                return (
+                  <button
+                    key={op.valor}
+                    type="button"
+                    onClick={() => {
+                      onChange(op.valor);
+                      setAbierto(false);
+                    }}
+                    className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      activo
+                        ? 'bg-[#EAB308]/15 text-[#EAB308]'
+                        : 'text-gray-100 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold truncate">{op.etiqueta}</div>
+                      {op.subtitulo && (
+                        <div className="text-[10px] text-gray-400 truncate mt-0.5">
+                          {op.subtitulo}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      {op.badge && (
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-black/50 text-[#D4EE36] border border-white/10">
+                          {op.badge}
+                        </span>
+                      )}
+                      {activo && <Check className="w-3.5 h-3.5 text-[#EAB308]" />}
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>,
           document.body
         )}
-    </div>
+    </>
+  );
+}
+
+function leerFormasPagoGuardadas(): string[] {
+  try {
+    if (typeof window === 'undefined') return FORMAS_PAGO_DEFAULT;
+    const raw = localStorage.getItem('mb_ajustes_estudio');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.formasPago) && parsed.formasPago.length > 0) {
+        return parsed.formasPago;
+      }
+    }
+  } catch {
+    // Silencioso
+  }
+  return FORMAS_PAGO_DEFAULT;
+}
+
+export default function ModalOrdenCompra({
+  abierto,
+  onClose,
+  onGuardado,
+  ocEditando = null,
+  ordenesExistentes = [],
+  proyectos = [],
+  proveedores = [],
+}: {
+  abierto: boolean;
+  onClose: () => void;
+  onGuardado: (mensaje: string) => void;
+  ocEditando?: any | null;
+  ordenesExistentes?: any[];
+  proyectos?: any[];
+  proveedores?: any[];
+}) {
+  const [montado, setMontado] = useState(false);
+  const [solapaActiva, setSolapaActiva] = useState<'materiales' | 'condiciones'>('materiales');
+  const [cargando, setCargando] = useState(false);
+  const [analizandoPresupuesto, setAnalizandoPresupuesto] = useState(false);
+  const [infoLectura, setInfoLectura] = useState<string | null>(null);
+  const [visorPrevio, setVisorPrevio] = useState(false);
+
+  const [listaProveedores, setListaProveedores] = useState<any[]>(proveedores);
+  const [listaEquipo, setListaEquipo] = useState<any[]>([]);
+  const [formasPagoConfig, setFormasPagoConfig] = useState<string[]>(FORMAS_PAGO_DEFAULT);
+
+  const sesionInicializadaRef = useRef<string | null>(null);
+  const inputCarpetaLinkRef = useRef<HTMLInputElement>(null);
+
+  const hoy = new Date().toISOString().split('T')[0];
+
+  const [nroOc, setNroOc] = useState('');
+  const [fecha, setFecha] = useState(hoy);
+  const [proyectoCodigo, setProyectoCodigo] = useState('');
+  const [moneda, setMoneda] = useState<'ARS' | 'USD'>('ARS');
+  const [estadoOc, setEstadoOc] = useState('Pendiente');
+  const [nroPresupuestoRef, setNroPresupuestoRef] = useState('');
+
+  // Condiciones comerciales
+  const [formaPago, setFormaPago] = useState(FORMAS_PAGO_DEFAULT[0]);
+  const [lugarEntrega, setLugarEntrega] = useState('');
+  const [modalidadFlete, setModalidadFlete] = useState('Incluido en el precio (Bonificado)');
+  const [costoFlete, setCostoFlete] = useState<number>(0);
+  const [validezOferta, setValidezOferta] = useState('15 días corridos');
+  const [observacionesComerciales, setObservacionesComerciales] = useState('');
+
+  // Firmas de aprobación internas
+  const [solicitadoPor, setSolicitadoPor] = useState('');
+  const [autorizadoPor, setAutorizadoPor] = useState('');
+
+  // Datos fiscales y de contacto completos del proveedor
+  const [proveedorSelectId, setProveedorSelectId] = useState('');
+  const [razonSocial, setRazonSocial] = useState('');
+  const [cuit, setCuit] = useState('');
+  const [condicionIva, setCondicionIva] = useState('Responsable Inscripto');
+  const [domicilio, setDomicilio] = useState('');
+  const [emailProveedor, setEmailProveedor] = useState('');
+  const [contactoProveedor, setContactoProveedor] = useState('');
+
+  // Renglones de materiales
+  const [items, setItems] = useState<ItemPresupuestoDetectado[]>([
+    {
+      id: 'init-1',
+      cantidad: 1,
+      unidad: 'C/U',
+      descripcion: '',
+      precioUnitario: 0,
+      subtotal: 0,
+    },
+  ]);
+
+  // Impuestos y percepciones
+  const [impuestos, setImpuestos] = useState<ImpuestosPresupuestoDetectados>({
+    iva21: 0,
+    iva105: 0,
+    iibb: 0,
+    retenciones: 0,
+    otrosImpuestos: 0,
+  });
+
+  // Link de la carpeta destino (Google Drive / carpeta compartida)
+  const [archivoUrl, setArchivoUrl] = useState('');
+
+  useEffect(() => {
+    setMontado(true);
+    setFormasPagoConfig(leerFormasPagoGuardadas());
+
+    const actualizarFp = () => setFormasPagoConfig(leerFormasPagoGuardadas());
+    window.addEventListener('mb_ajustes_actualizados', actualizarFp);
+    return () => window.removeEventListener('mb_ajustes_actualizados', actualizarFp);
+  }, []);
+
+  const equipoAdministrativo = useMemo(() => {
+    const filtrados = listaEquipo.filter((eq) => {
+      const rol = String(eq.rol || '').toLowerCase();
+      return (
+        rol.includes('admin') ||
+        rol.includes('titular') ||
+        rol.includes('direc') ||
+        rol.includes('compra') ||
+        rol.includes('geren') ||
+        rol.includes('finanz')
+      );
+    });
+    return filtrados.length > 0 ? filtrados : listaEquipo;
+  }, [listaEquipo]);
+
+  const generarSiguienteCodigoOc = () => {
+    const anio = new Date().getFullYear();
+    const nums = ordenesExistentes
+      .map((o) => {
+        const m = String(o.nro_orden || '').match(/(\d+)$/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+      .filter((n) => !Number.isNaN(n));
+    const sig = (nums.length > 0 ? Math.max(...nums) : 0) + 1;
+    return `OC-${anio}-${String(sig).padStart(2, '0')}`;
+  };
+
+  const aplicarDatosProveedor = (pr: any) => {
+    setProveedorSelectId(String(pr.id || ''));
+    setRazonSocial(pr.nombre || pr.razon_social || '');
+    setCuit(pr.cuit || '');
+    if (pr.condicion_iva) setCondicionIva(pr.condicion_iva);
+    setDomicilio(pr.direccion || pr.domicilio || '');
+    setEmailProveedor(pr.email || '');
+    setContactoProveedor(pr.contacto || pr.telefono || '');
+  };
+
+  useEffect(() => {
+    if (!abierto) {
+      sesionInicializadaRef.current = null;
+      return;
+    }
+
+    const claveSesion = ocEditando ? `edit-${ocEditando.id}` : 'nuevo';
+    if (sesionInicializadaRef.current === claveSesion) return;
+    sesionInicializadaRef.current = claveSesion;
+
+    const fpActuales = leerFormasPagoGuardadas();
+    setFormasPagoConfig(fpActuales);
+    setSolapaActiva('materiales');
+    setInfoLectura(null);
+
+    Promise.all([
+      supabase.from('proveedores').select('*').order('nombre', { ascending: true }),
+      supabase.from('equipo').select('id, nombre, rol').order('nombre', { ascending: true }),
+    ]).then(([resProv, resEq]) => {
+      if (Array.isArray(resProv.data) && resProv.data.length > 0) {
+        setListaProveedores(resProv.data);
+      }
+      if (Array.isArray(resEq.data) && resEq.data.length > 0) {
+        setListaEquipo(resEq.data);
+        if (!ocEditando) {
+          setSolicitadoPor((prev) => prev || resEq.data?.[0]?.nombre || '');
+          const adminDefault = resEq.data.find((eq: any) => {
+            const r = String(eq.rol || '').toLowerCase();
+            return r.includes('admin') || r.includes('titular');
+          });
+          setAutorizadoPor((prev) => prev || adminDefault?.nombre || '');
+        }
+      }
+    });
+
+    if (ocEditando) {
+      const det = ocEditando.detalle_oc || {};
+      const provDet = det.proveedor_datos || {};
+      const impDet = det.impuestos || {};
+      const condDet = det.condiciones_comerciales || {};
+      const firmasDet = det.firmas_aprobacion || {};
+
+      setNroOc(ocEditando.nro_orden || generarSiguienteCodigoOc());
+      setFecha(ocEditando.fecha || hoy);
+      setProyectoCodigo(ocEditando.proyecto_codigo || '');
+      setMoneda(String(ocEditando.moneda || 'ARS').toUpperCase() === 'USD' ? 'USD' : 'ARS');
+      setEstadoOc(ocEditando.estado || 'Pendiente');
+      setNroPresupuestoRef(det.nro_presupuesto || '');
+
+      setFormaPago(
+        condDet.forma_pago || det.condiciones_pago || fpActuales[0] || FORMAS_PAGO_DEFAULT[0]
+      );
+      setLugarEntrega(condDet.lugar_entrega || det.lugar_entrega || '');
+      setModalidadFlete(condDet.modalidad_flete || 'Incluido en el precio (Bonificado)');
+      setCostoFlete(Number(condDet.costo_flete || 0));
+      setValidezOferta(condDet.validez_oferta || '15 días corridos');
+      setObservacionesComerciales(condDet.observaciones || '');
+
+      setSolicitadoPor(firmasDet.solicitado_por || '');
+      setAutorizadoPor(firmasDet.autorizado_por || '');
+
+      setProveedorSelectId('');
+      setRazonSocial(provDet.razon_social || ocEditando.proveedor || '');
+      setCuit(provDet.cuit || ocEditando.cuit || '');
+      setCondicionIva(provDet.condicion_iva || 'Responsable Inscripto');
+      setDomicilio(provDet.domicilio || '');
+      setEmailProveedor(provDet.email || '');
+      setContactoProveedor(provDet.contacto || '');
+
+      setImpuestos({
+        iva21: Number(impDet.iva21 || 0),
+        iva105: Number(impDet.iva105 || 0),
+        iibb: Number(impDet.iibb || 0),
+        retenciones: Number(impDet.retenciones || 0),
+        otrosImpuestos: Number(impDet.otrosImpuestos || 0),
+      });
+
+      if (Array.isArray(det.items) && det.items.length > 0) {
+        setItems(det.items);
+      } else {
+        setItems([
+          {
+            id: 'edit-1',
+            cantidad: 1,
+            unidad: 'C/U',
+            descripcion: ocEditando.concepto || '',
+            precioUnitario: Number(ocEditando.importe || 0),
+            subtotal: Number(ocEditando.importe || 0),
+          },
+        ]);
+      }
+
+      const urlExistente = String(ocEditando.archivo_url || '');
+      setArchivoUrl(urlExistente.startsWith('data:') ? '' : urlExistente);
+    } else {
+      const proyDefault = proyectos[0];
+      setNroOc(generarSiguienteCodigoOc());
+      setFecha(hoy);
+      setProyectoCodigo(proyDefault?.codigo || '');
+      setMoneda('ARS');
+      setEstadoOc('Pendiente');
+      setNroPresupuestoRef('');
+
+      setFormaPago(fpActuales[0] || FORMAS_PAGO_DEFAULT[0]);
+      setLugarEntrega(proyDefault?.ubicacion || '');
+      setModalidadFlete('Incluido en el precio (Bonificado)');
+      setCostoFlete(0);
+      setValidezOferta('15 días corridos');
+      setObservacionesComerciales('');
+
+      setSolicitadoPor('');
+      setAutorizadoPor('');
+
+      setProveedorSelectId('');
+      setRazonSocial('');
+      setCuit('');
+      setCondicionIva('Responsable Inscripto');
+      setDomicilio('');
+      setEmailProveedor('');
+      setContactoProveedor('');
+
+      setImpuestos({
+        iva21: 0,
+        iva105: 0,
+        iibb: 0,
+        retenciones: 0,
+        otrosImpuestos: 0,
+      });
+
+      setItems([
+        {
+          id: `new-${Date.now()}`,
+          cantidad: 1,
+          unidad: 'C/U',
+          descripcion: '',
+          precioUnitario: 0,
+          subtotal: 0,
+        },
+      ]);
+      setArchivoUrl('');
+    }
+  }, [abierto, ocEditando]);
+
+  const proyectoSeleccionado = useMemo(
+    () => proyectos.find((p) => p.codigo === proyectoCodigo),
+    [proyectos, proyectoCodigo]
+  );
+
+  const subtotalNetoItems = useMemo(() => {
+    return items.reduce((acc, it) => acc + Number(it.subtotal || 0), 0);
+  }, [items]);
+
+  const totalImpuestos = useMemo(() => {
+    return (
+      Number(impuestos.iva21 || 0) +
+      Number(impuestos.iva105 || 0) +
+      Number(impuestos.iibb || 0) +
+      Number(impuestos.retenciones || 0) +
+      Number(impuestos.otrosImpuestos || 0)
+    );
+  }, [impuestos]);
+
+  const totalOrdenCompra = useMemo(() => {
+    return (
+      Math.round((subtotalNetoItems + Number(costoFlete || 0) + totalImpuestos) * 100) / 100
+    );
+  }, [subtotalNetoItems, costoFlete, totalImpuestos]);
+
+  const opcionesFormasPago: OpcionSelectPortal[] = useMemo(() => {
+    const lista = [...formasPagoConfig];
+    if (formaPago && !lista.includes(formaPago)) {
+      lista.unshift(formaPago);
+    }
+    return lista.map((fp) => ({ valor: fp, etiqueta: fp }));
+  }, [formasPagoConfig, formaPago]);
+
+  if (!abierto || !montado) return null;
+
+  const agregarRenglon = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        id: `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        cantidad: 1,
+        unidad: 'C/U',
+        descripcion: '',
+        precioUnitario: 0,
+        subtotal: 0,
+      },
+    ]);
+  };
+
+  const actualizarRenglon = (
+    id: string,
+    campo: 'cantidad' | 'unidad' | 'descripcion' | 'precioUnitario',
+    valor: string | number
+  ) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        const actualizado = { ...it, [campo]: valor };
+        const cant = Number(actualizado.cantidad || 0);
+        const pu = Number(actualizado.precioUnitario || 0);
+        actualizado.subtotal = Math.round(cant * pu * 100) / 100;
+        return actualizado;
+      })
+    );
+  };
+
+  const eliminarRenglon = (id: string) => {
+    setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
+  };
+
+  // Lee el presupuesto al vuelo y descarta el archivo inmediatamente sin guardarlo ni dejarlo cargado
+  const procesarPresupuestoLocalSinGuardar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAnalizandoPresupuesto(true);
+    setInfoLectura(null);
+
+    try {
+      const resultado = await extraerItemsPresupuestoPdf(file);
+      const resumenDetectado: string[] = [];
+
+      if (resultado.nroPresupuesto) {
+        setNroPresupuestoRef(resultado.nroPresupuesto);
+        resumenDetectado.push(`Presupuesto ${resultado.nroPresupuesto}`);
+      }
+
+      if (resultado.monedaDetectada) {
+        setMoneda(resultado.monedaDetectada);
+      }
+
+      if (resultado.condicionesPago) {
+        setObservacionesComerciales(resultado.condicionesPago);
+      }
+
+      if (resultado.cuitDetectado) {
+        const cuitLimpio = resultado.cuitDetectado.replace(/\D/g, '');
+        const provMatch = listaProveedores.find(
+          (pr) => String(pr.cuit || '').replace(/\D/g, '') === cuitLimpio
+        );
+        if (provMatch) {
+          aplicarDatosProveedor(provMatch);
+          resumenDetectado.push(`Proveedor ${provMatch.nombre}`);
+        } else {
+          setCuit(resultado.cuitDetectado);
+          if (resultado.proveedorSugerido && !razonSocial) {
+            setRazonSocial(resultado.proveedorSugerido);
+          }
+          resumenDetectado.push(`CUIT ${resultado.cuitDetectado}`);
+        }
+      } else if (resultado.proveedorSugerido && !razonSocial) {
+        const provNombreMatch = listaProveedores.find((pr) =>
+          String(pr.nombre || '')
+            .toLowerCase()
+            .includes(resultado.proveedorSugerido!.toLowerCase())
+        );
+        if (provNombreMatch) {
+          aplicarDatosProveedor(provNombreMatch);
+          resumenDetectado.push(`Proveedor ${provNombreMatch.nombre}`);
+        } else {
+          setRazonSocial(resultado.proveedorSugerido);
+        }
+      }
+
+      if (resultado.items.length > 0) {
+        setItems(resultado.items);
+        resumenDetectado.push(`${resultado.items.length} materiales extraídos`);
+      }
+
+      if (resultado.impuestos) {
+        setImpuestos(resultado.impuestos);
+        const sumaImp =
+          resultado.impuestos.iva21 +
+          resultado.impuestos.iva105 +
+          resultado.impuestos.iibb +
+          resultado.impuestos.retenciones;
+        if (sumaImp > 0) {
+          resumenDetectado.push(`Impuestos ($${numATextoArg(sumaImp)})`);
+        }
+      }
+
+      setInfoLectura(
+        resumenDetectado.length > 0
+          ? `Datos extraídos (${resumenDetectado.join(' · ')}). Pegá el link de la carpeta destino a la derecha.`
+          : 'Lectura completada. Pegá el link de la carpeta destino a la derecha si querés vincularla.'
+      );
+
+      // Enfocar automáticamente el campo del link de carpeta destino
+      setTimeout(() => inputCarpetaLinkRef.current?.focus(), 100);
+    } finally {
+      e.target.value = '';
+      setAnalizandoPresupuesto(false);
+    }
+  };
+
+  const imprimirOrdenCompraPdf = () => {
+    imprimirOrdenCompraDocumento({
+      nroOc,
+      fecha,
+      nroPresupuestoRef,
+      proyectoTexto: proyectoSeleccionado
+        ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
+        : 'General del Estudio',
+      razonSocial,
+      cuit,
+      condicionIva,
+      domicilio,
+      emailProveedor,
+      contactoProveedor,
+      moneda,
+      items,
+      subtotalNeto: subtotalNetoItems,
+      costoFlete,
+      impuestos,
+      totalOrdenCompra,
+      formaPago,
+      validezOferta,
+      modalidadFlete,
+      lugarEntrega,
+      observacionesComerciales,
+      solicitadoPor,
+      autorizadoPor,
+    });
+  };
+
+  const guardarOrdenCompra = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cargando) return;
+    setCargando(true);
+
+    try {
+      const itemsValidos = items.filter((it) => it.descripcion.trim().length > 0);
+      if (itemsValidos.length === 0) {
+        alert('Agregá al menos un material o ítem en la Orden de Compra.');
+        setSolapaActiva('materiales');
+        setCargando(false);
+        return;
+      }
+
+      if (!razonSocial.trim()) {
+        alert('Completá la Razón Social del proveedor en la solapa 2.');
+        setSolapaActiva('condiciones');
+        setCargando(false);
+        return;
+      }
+
+      const proveedorFinal = razonSocial.trim() || 'Proveedor general';
+      const proy = proyectos.find((p) => p.codigo === proyectoCodigo);
+      const conceptoResumen =
+        itemsValidos.length === 1
+          ? `${itemsValidos[0].cantidad} ${itemsValidos[0].unidad} · ${itemsValidos[0].descripcion}`
+          : `${itemsValidos[0].descripcion} (+${itemsValidos.length - 1} ítems)`;
+
+      const cotizacionRef = 1450;
+      const impUsd =
+        moneda === 'USD'
+          ? totalOrdenCompra
+          : Math.round((totalOrdenCompra / cotizacionRef) * 100) / 100;
+
+      const condicionesResumenTexto = [
+        `Pago: ${formaPago}`,
+        lugarEntrega ? `Entrega: ${lugarEntrega}` : '',
+        `Flete: ${modalidadFlete}${Number(costoFlete) > 0 ? ` ($${numATextoArg(costoFlete)})` : ''}`,
+        `Validez: ${validezOferta}`,
+        observacionesComerciales.trim(),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      const enlaceLimpio = archivoUrl.trim();
+      const enlaceSeguro = enlaceLimpio.startsWith('data:') ? null : enlaceLimpio || null;
+
+      const detalleOcPayload = {
+        nro_presupuesto: nroPresupuestoRef.trim() || null,
+        condiciones_pago: condicionesResumenTexto,
+        lugar_entrega: lugarEntrega.trim() || null,
+        condiciones_comerciales: {
+          forma_pago: formaPago,
+          lugar_entrega: lugarEntrega.trim() || null,
+          modalidad_flete: modalidadFlete,
+          costo_flete: Number(costoFlete || 0),
+          validez_oferta: validezOferta,
+          observaciones: observacionesComerciales.trim() || null,
+        },
+        firmas_aprobacion: {
+          solicitado_por: solicitadoPor.trim() || null,
+          autorizado_por: autorizadoPor.trim() || null,
+        },
+        proveedor_datos: {
+          razon_social: proveedorFinal,
+          cuit: cuit.trim() || null,
+          condicion_iva: condicionIva,
+          domicilio: domicilio.trim() || null,
+          email: emailProveedor.trim() || null,
+          contacto: contactoProveedor.trim() || null,
+        },
+        impuestos,
+        subtotal_neto: subtotalNetoItems,
+        items: itemsValidos,
+      };
+
+      const payload: Record<string, any> = {
+        proyecto_codigo: proy?.codigo || proyectoCodigo || null,
+        proyecto_nombre: proy?.nombre || null,
+        proveedor: proveedorFinal,
+        cuit: cuit.trim() || null,
+        concepto: conceptoResumen,
+        nro_orden: nroOc.trim() || generarSiguienteCodigoOc(),
+        tipo_comprobante: 'Orden de Compra',
+        fecha,
+        moneda,
+        importe: totalOrdenCompra,
+        valor_usd: cotizacionRef,
+        importe_usd: impUsd,
+        estado: estadoOc,
+        archivo_url: enlaceSeguro,
+        notas: condicionesResumenTexto || null,
+        detalle_oc: detalleOcPayload,
+      };
+
+      if (ocEditando) {
+        const { error } = await supabase
+          .from('compras')
+          .update(payload)
+          .eq('id', ocEditando.id);
+        if (error) {
+          alert('Error al actualizar Orden de Compra: ' + error.message);
+          return;
+        }
+      } else {
+        const { error } = await supabase.from('compras').insert([payload]);
+        if (error) {
+          alert('Error al guardar Orden de Compra: ' + error.message);
+          return;
+        }
+      }
+
+      onClose();
+      onGuardado(
+        ocEditando
+          ? `Orden de Compra ${nroOc} actualizada`
+          : `Orden de Compra ${nroOc} emitida (disponible para vincular al cargar compra)`
+      );
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const opcionesProyectos: OpcionSelectPortal[] = [
+    { valor: '', etiqueta: 'General del Estudio' },
+    ...proyectos.map((p) => ({
+      valor: p.codigo,
+      etiqueta: `${p.codigo} · ${p.nombre}`,
+      badge: p.estado || 'En Curso',
+    })),
+  ];
+
+  const opcionesProveedoresSelect: OpcionSelectPortal[] = listaProveedores.map((pr) => ({
+    valor: String(pr.id),
+    etiqueta: pr.nombre,
+    subtitulo: [pr.rubro, pr.direccion].filter(Boolean).join(' · '),
+    badge: pr.cuit || undefined,
+  }));
+
+  const opcionesSolicita: OpcionSelectPortal[] = listaEquipo.map((eq) => ({
+    valor: eq.nombre,
+    etiqueta: eq.nombre,
+    subtitulo: eq.rol || 'Equipo MB',
+  }));
+
+  const opcionesAutorizaAdmin: OpcionSelectPortal[] = equipoAdministrativo.map((eq) => ({
+    valor: eq.nombre,
+    etiqueta: eq.nombre,
+    subtitulo: eq.rol || 'Administración',
+  }));
+
+  return (
+    <>
+      {createPortal(
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
+          <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            {/* ENCABEZADO + NAVEGACIÓN POR 2 SOLAPAS */}
+            <div className="px-6 pt-5 pb-3 border-b border-gray-800 space-y-3 bg-[#141414]">
+              <div className="flex flex-wrap justify-between items-center gap-3">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-lg font-extrabold text-white">
+                      {ocEditando ? `Editar Orden de Compra · ${nroOc}` : 'Nueva Orden de Compra'}
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] text-xs font-extrabold">
+                      {nroOc}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#D4EE36]/15 border border-[#D4EE36]/40 text-[#D4EE36] text-xs font-extrabold">
+                      Total: {moneda} $ {numATextoArg(totalOrdenCompra)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Completá los materiales en la Solapa 1 y los datos del proveedor, condiciones y firmas en la Solapa 2
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={imprimirOrdenCompraPdf}
+                    className="px-3 py-2 rounded-xl bg-[#222] hover:bg-gray-800 border border-gray-700 text-xs font-bold text-gray-200 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#EAB308]" /> Imprimir / PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-8 h-8 rounded-full bg-[#222] hover:bg-gray-800 text-gray-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* SELECTOR DE 2 SOLAPAS */}
+              <div className="grid grid-cols-2 gap-2 bg-[#1C1C1C] p-1 rounded-xl border border-gray-800">
+                <button
+                  type="button"
+                  onClick={() => setSolapaActiva('materiales')}
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    solapaActiva === 'materiales'
+                      ? 'bg-[#EAB308] text-black shadow'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  <Package className="w-4 h-4" />
+                  1. Presupuesto, Materiales e Impuestos ({items.length})
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSolapaActiva('condiciones')}
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                    solapaActiva === 'condiciones'
+                      ? 'bg-[#EAB308] text-black shadow'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  <FileCheck className="w-4 h-4" />
+                  2. Obra, Proveedor, Condiciones y Firmas
+                </button>
+              </div>
+            </div>
+
+            <form onSubmit={guardarOrdenCompra} className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              {/* ===================================================================== */}
+              {/* SOLAPA 1: PRESUPUESTO, MATERIALES E IMPUESTOS                         */}
+              {/* ===================================================================== */}
+              {solapaActiva === 'materiales' && (
+                <>
+                  {/* EXTRACCIÓN RÁPIDA + LINK DE CARPETA DESTINO */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                          <FileSpreadsheet className="w-4 h-4 text-[#D4EE36]" />
+                          Leer Presupuesto (Extracción rápida sin cargar peso en la base)
+                        </div>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Seleccioná el PDF o imagen para autocompletar materiales, precios e IVA. El archivo no queda guardado; pegá el link de la carpeta destino a la derecha.
+                        </p>
+                      </div>
+
+                      {archivoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setVisorPrevio(true)}
+                          className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Abrir carpeta / enlace
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+                      <label className="md:col-span-6 border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-3 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-[#141414]">
+                        {analizandoPresupuesto ? (
+                          <Loader2 className="w-5 h-5 text-[#D4EE36] animate-spin mb-1" />
+                        ) : (
+                          <Upload className="w-5 h-5 text-[#D4EE36] mb-1" />
+                        )}
+                        <span className="text-xs font-extrabold text-[#D4EE36]">
+                          {analizandoPresupuesto
+                            ? 'Extrayendo datos del presupuesto...'
+                            : 'Leer datos desde PDF o Imagen'}
+                        </span>
+                        <span className="text-[10px] text-gray-400 mt-0.5">
+                          Lectura instantánea (el archivo no se guarda)
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          onChange={procesarPresupuestoLocalSinGuardar}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <div className="md:col-span-6 space-y-1.5">
+                        <label className="block text-[11px] font-bold text-gray-300 flex items-center gap-1.5">
+                          <Link2 className="w-3.5 h-3.5 text-[#EAB308]" />
+                          Link de la carpeta destino (Google Drive / ubicación):
+                        </label>
+                        <input
+                          ref={inputCarpetaLinkRef}
+                          type="text"
+                          value={archivoUrl}
+                          onChange={(e) => setArchivoUrl(e.target.value)}
+                          placeholder="https://drive.google.com/drive/folders/..."
+                          className="w-full bg-[#141414] border border-gray-700 focus:border-[#EAB308] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                        />
+                        <p className="text-[10px] text-gray-400">
+                          Se guarda únicamente el link de la carpeta destino sin ralentizar el sistema.
+                        </p>
+                      </div>
+                    </div>
+
+                    {infoLectura && (
+                      <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl px-3.5 py-2 text-xs text-emerald-300 flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 flex-shrink-0" />
+                        <span>{infoLectura}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* TABLA DE MATERIALES */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white">
+                        Detalle de Materiales y Precios ({items.length})
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="w-40">
+                          <SelectPortalOscuro
+                            valor={moneda}
+                            opciones={[
+                              { valor: 'ARS', etiqueta: 'Moneda: ARS ($)' },
+                              { valor: 'USD', etiqueta: 'Moneda: USD (U$S)' },
+                            ]}
+                            onChange={(v) => setMoneda(v as 'ARS' | 'USD')}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={agregarRenglon}
+                          className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.5]" /> Agregar material
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto max-h-60 overflow-y-auto">
+                      <table className="w-full text-left border-collapse min-w-[640px]">
+                        <thead className="sticky top-0 bg-[#1C1C1C] z-10">
+                          <tr className="border-b border-gray-800 text-[10px] font-bold uppercase text-gray-400">
+                            <th className="py-2 px-1.5 w-20">CANT.</th>
+                            <th className="py-2 px-1.5 w-20">UNIDAD</th>
+                            <th className="py-2 px-1.5">MATERIAL / DESCRIPCIÓN</th>
+                            <th className="py-2 px-1.5 w-32 text-right">PRECIO UNIT.</th>
+                            <th className="py-2 px-1.5 w-32 text-right">SUBTOTAL</th>
+                            <th className="py-2 px-1 w-8"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-800/70 text-xs">
+                          {items.map((it) => (
+                            <tr key={it.id}>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={it.cantidad || ''}
+                                  onChange={(e) =>
+                                    actualizarRenglon(
+                                      it.id,
+                                      'cantidad',
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs font-bold text-white text-center"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="text"
+                                  value={it.unidad}
+                                  onChange={(e) =>
+                                    actualizarRenglon(it.id, 'unidad', e.target.value)
+                                  }
+                                  placeholder="C/U"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-xs text-gray-200 text-center"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="text"
+                                  value={it.descripcion}
+                                  onChange={(e) =>
+                                    actualizarRenglon(it.id, 'descripcion', e.target.value)
+                                  }
+                                  placeholder="Ej. CAM-7604 MODULO TOMA C/TIERRA"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  value={it.precioUnitario || ''}
+                                  onChange={(e) =>
+                                    actualizarRenglon(
+                                      it.id,
+                                      'precioUnitario',
+                                      parseFloat(e.target.value) || 0
+                                    )
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1 text-xs font-bold text-white text-right"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 text-right font-extrabold text-[#EAB308]">
+                                {moneda} ${numATextoArg(it.subtotal)}
+                              </td>
+                              <td className="py-1.5 px-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => eliminarRenglon(it.id)}
+                                  className="p-1 text-gray-400 hover:text-rose-400 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* IMPUESTOS, IVA Y RETENCIONES */}
+                    <div className="pt-3 border-t border-gray-800 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-gray-200 flex items-center gap-1.5">
+                          <Receipt className="w-3.5 h-3.5 text-[#EAB308]" />
+                          Impuestos, IVA y Retenciones (opcional)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setImpuestos((prev) => ({
+                              ...prev,
+                              iva21: Math.round(subtotalNetoItems * 0.21 * 100) / 100,
+                            }))
+                          }
+                          className="text-[11px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
+                        >
+                          Calcular IVA 21% automático
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            I.V.A. 21%
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iva21 || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iva21: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            I.V.A. 10,5%
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iva105 || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iva105: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Percepciones IIBB
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.iibb || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                iibb: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Retenciones / Perc. IVA
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.retenciones || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                retenciones: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-400 mb-1">
+                            Otros Impuestos
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={impuestos.otrosImpuestos || ''}
+                            onChange={(e) =>
+                              setImpuestos((prev) => ({
+                                ...prev,
+                                otrosImpuestos: parseFloat(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder="0.00"
+                            className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white text-right"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* ===================================================================== */}
+              {/* SOLAPA 2: OBRA, PROVEEDOR, CONDICIONES COMERCIALES Y FIRMAS           */}
+              {/* ===================================================================== */}
+              {solapaActiva === 'condiciones' && (
+                <>
+                  {/* PROYECTO / OBRA + NRO OC + FECHA + ESTADO */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-5">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">
+                        Proyecto / Obra Destino <span className="text-[#EAB308]">*</span>
+                      </label>
+                      <SelectPortalOscuro
+                        valor={proyectoCodigo}
+                        opciones={opcionesProyectos}
+                        accentColor="gold"
+                        onChange={(cod) => {
+                          setProyectoCodigo(cod);
+                          const p = proyectos.find((x) => x.codigo === cod);
+                          if (p?.ubicacion && !lugarEntrega) {
+                            setLugarEntrega(p.ubicacion);
+                          }
+                        }}
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">N° Orden</label>
+                      <input
+                        type="text"
+                        required
+                        value={nroOc}
+                        onChange={(e) => setNroOc(e.target.value)}
+                        className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3 py-2 text-xs font-extrabold text-[#EAB308]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">Fecha</label>
+                      <input
+                        type="date"
+                        value={fecha}
+                        onChange={(e) => setFecha(e.target.value)}
+                        className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-2.5 py-2 text-xs text-white [color-scheme:dark]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-3">
+                      <label className="block text-xs font-bold text-gray-200 mb-1.5">Estado OC</label>
+                      <SelectPortalOscuro
+                        valor={estadoOc}
+                        opciones={ESTADOS_OC.map((e) => ({ valor: e, etiqueta: e }))}
+                        onChange={setEstadoOc}
+                      />
+                    </div>
+                  </div>
+
+                  {/* FICHA COMPLETA DEL PROVEEDOR */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Building2 className="w-4 h-4 text-[#EAB308]" />
+                        Datos del Proveedor
+                      </div>
+
+                      <div className="w-64">
+                        <SelectPortalOscuro
+                          valor={proveedorSelectId}
+                          placeholder="Autocompletar desde directorio..."
+                          opciones={opcionesProveedoresSelect}
+                          accentColor="lime"
+                          onChange={(idSel) => {
+                            const encontrado = listaProveedores.find(
+                              (p) => String(p.id) === String(idSel)
+                            );
+                            if (encontrado) aplicarDatosProveedor(encontrado);
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Razón Social <span className="text-[#EAB308]">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={razonSocial}
+                          onChange={(e) => setRazonSocial(e.target.value)}
+                          placeholder="Nombre o Razón Social del proveedor"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs font-semibold text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">CUIT</label>
+                        <input
+                          type="text"
+                          value={cuit}
+                          onChange={(e) => setCuit(e.target.value)}
+                          placeholder="30-XXXXXXXX-X"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Cond. IVA
+                        </label>
+                        <SelectPortalOscuro
+                          valor={condicionIva}
+                          opciones={CONDICIONES_IVA.map((iva) => ({ valor: iva, etiqueta: iva }))}
+                          onChange={setCondicionIva}
+                        />
+                      </div>
+
+                      <div className="md:col-span-5">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Domicilio
+                        </label>
+                        <input
+                          type="text"
+                          value={domicilio}
+                          onChange={(e) => setDomicilio(e.target.value)}
+                          placeholder="Dirección comercial / depósito"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          E-mail
+                        </label>
+                        <input
+                          type="email"
+                          value={emailProveedor}
+                          onChange={(e) => setEmailProveedor(e.target.value)}
+                          placeholder="ventas@proveedor.com"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Contacto / Tel.
+                        </label>
+                        <input
+                          type="text"
+                          value={contactoProveedor}
+                          onChange={(e) => setContactoProveedor(e.target.value)}
+                          placeholder="Nombre / Teléfono"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* CONDICIONES COMERCIALES */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="flex flex-wrap justify-between items-center gap-2">
+                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                        <Truck className="w-4 h-4 text-[#EAB308]" />
+                        Condiciones Comerciales
+                      </div>
+                      <span className="text-[10px] text-gray-400">
+                        Podés agregar o quitar formas de pago desde Configuración (Ajustes del Estudio)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                      <div className="md:col-span-4">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Forma de Pago Acordada
+                        </label>
+                        <SelectPortalOscuro
+                          valor={formaPago}
+                          opciones={opcionesFormasPago}
+                          onChange={setFormaPago}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Validez de la Oferta
+                        </label>
+                        <SelectPortalOscuro
+                          valor={validezOferta}
+                          opciones={VALIDEZ_OFERTA_OPCIONES.map((v) => ({ valor: v, etiqueta: v }))}
+                          onChange={setValidezOferta}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Costos de Flete
+                        </label>
+                        <SelectPortalOscuro
+                          valor={modalidadFlete}
+                          opciones={MODALIDADES_FLETE_OPCIONES.map((mf) => ({
+                            valor: mf,
+                            etiqueta: mf,
+                          }))}
+                          onChange={(mf) => {
+                            setModalidadFlete(mf);
+                            if (mf === 'Incluido en el precio (Bonificado)') setCostoFlete(0);
+                          }}
+                        />
+                      </div>
+
+                      <div className="md:col-span-2">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Importe Flete
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={costoFlete || ''}
+                          onChange={(e) => setCostoFlete(parseFloat(e.target.value) || 0)}
+                          placeholder="0.00"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white text-right"
+                        />
+                      </div>
+
+                      <div className="md:col-span-6">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Lugar de Entrega
+                        </label>
+                        <input
+                          type="text"
+                          value={lugarEntrega}
+                          onChange={(e) => setLugarEntrega(e.target.value)}
+                          placeholder="Dirección de obra / depósito destino"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Ref. N° Presupuesto
+                        </label>
+                        <input
+                          type="text"
+                          value={nroPresupuestoRef}
+                          onChange={(e) => setNroPresupuestoRef(e.target.value)}
+                          placeholder="Ej. 10150"
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
+                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Link Carpeta Destino
+                        </label>
+                        <input
+                          type="text"
+                          value={archivoUrl}
+                          onChange={(e) => setArchivoUrl(e.target.value)}
+                          placeholder="https://drive.google.com/drive/folders/..."
+                          className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* FIRMAS DE APROBACIÓN INTERNA */}
+                  <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
+                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
+                      Firmas de Aprobación Interna
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Solicita la Compra
+                        </label>
+                        <SelectPortalOscuro
+                          valor={solicitadoPor}
+                          placeholder="Seleccionar solicitante..."
+                          opciones={opcionesSolicita}
+                          onChange={setSolicitadoPor}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
+                          Autoriza (Personal Admin.)
+                        </label>
+                        <SelectPortalOscuro
+                          valor={autorizadoPor}
+                          placeholder="Seleccionar administrativo..."
+                          accentColor="gold"
+                          opciones={opcionesAutorizaAdmin}
+                          onChange={setAutorizadoPor}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* PIE FIJO DE ACCIONES Y TOTALES */}
+              <div className="flex flex-wrap justify-between items-center gap-3 pt-3 border-t border-gray-800">
+                <div className="flex items-center gap-4 text-xs">
+                  <span className="text-gray-400">
+                    Neto: <strong className="text-white">{moneda} ${numATextoArg(subtotalNetoItems)}</strong>
+                  </span>
+                  {totalImpuestos > 0 && (
+                    <span className="text-gray-400">
+                      Impuestos: <strong className="text-gray-200">{moneda} ${numATextoArg(totalImpuestos)}</strong>
+                    </span>
+                  )}
+                  <span className="text-[#EAB308] font-extrabold">
+                    Total: {moneda} ${numATextoArg(totalOrdenCompra)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+
+                  {solapaActiva === 'materiales' ? (
+                    <button
+                      type="button"
+                      onClick={() => setSolapaActiva('condiciones')}
+                      className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer"
+                    >
+                      Siguiente: Proveedor y Firmas →
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={cargando}
+                      className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      {cargando ? 'Guardando...' : 'Guardar Orden de Compra'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      <VisorArchivoModal
+        abierto={visorPrevio}
+        url={archivoUrl}
+        titulo={`Carpeta Destino · ${nroOc}`}
+        onClose={() => setVisorPrevio(false)}
+      />
+    </>
   );
 }

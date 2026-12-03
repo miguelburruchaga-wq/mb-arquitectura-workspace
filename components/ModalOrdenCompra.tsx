@@ -8,6 +8,7 @@ import {
   ItemPresupuestoDetectado,
   ImpuestosPresupuestoDetectados,
 } from '@/lib/leerFacturaPdf';
+import { imprimirOrdenCompraDocumento } from '@/lib/imprimirOrdenCompraPdf';
 import { FORMAS_PAGO_DEFAULT } from '@/components/ModalAjustesEstudio';
 import VisorArchivoModal from '@/components/VisorArchivoModal';
 import {
@@ -61,12 +62,6 @@ const VALIDEZ_OFERTA_OPCIONES = [
   '15 días corridos',
   '30 días corridos',
   'Precio cerrado / Acopio',
-];
-
-const NIVELES_AUTORIZACION_MONTO = [
-  'Dirección de Obra / Jefe de Obra (hasta USD 2.500)',
-  'Administración y Compras (hasta USD 10.000)',
-  'Titular / Dirección General (Sin límite de monto)',
 ];
 
 interface OpcionSelectPortal {
@@ -248,14 +243,6 @@ function leerFormasPagoGuardadas(): string[] {
   return FORMAS_PAGO_DEFAULT;
 }
 
-function limpiarNivelAutorizacionLegacy(nivel: string): string {
-  const s = String(nivel || '').trim();
-  if (s.includes('Alejandro Fego')) {
-    return NIVELES_AUTORIZACION_MONTO[2];
-  }
-  return s || NIVELES_AUTORIZACION_MONTO[2];
-}
-
 export default function ModalOrdenCompra({
   abierto,
   onClose,
@@ -285,6 +272,7 @@ export default function ModalOrdenCompra({
   const [formasPagoConfig, setFormasPagoConfig] = useState<string[]>(FORMAS_PAGO_DEFAULT);
 
   const sesionInicializadaRef = useRef<string | null>(null);
+  const inputCarpetaLinkRef = useRef<HTMLInputElement>(null);
 
   const hoy = new Date().toISOString().split('T')[0];
 
@@ -305,7 +293,6 @@ export default function ModalOrdenCompra({
 
   // Firmas de aprobación internas
   const [solicitadoPor, setSolicitadoPor] = useState('');
-  const [nivelAutorizacion, setNivelAutorizacion] = useState(NIVELES_AUTORIZACION_MONTO[2]);
   const [autorizadoPor, setAutorizadoPor] = useState('');
 
   // Datos fiscales y de contacto completos del proveedor
@@ -338,9 +325,8 @@ export default function ModalOrdenCompra({
     otrosImpuestos: 0,
   });
 
-  // Enlace / ubicación externa
+  // Link de la carpeta destino (Google Drive / carpeta compartida)
   const [archivoUrl, setArchivoUrl] = useState('');
-  const [archivoAnalizadoNombre, setArchivoAnalizadoNombre] = useState('');
 
   useEffect(() => {
     setMontado(true);
@@ -447,7 +433,6 @@ export default function ModalOrdenCompra({
       setObservacionesComerciales(condDet.observaciones || '');
 
       setSolicitadoPor(firmasDet.solicitado_por || '');
-      setNivelAutorizacion(limpiarNivelAutorizacionLegacy(firmasDet.nivel_autorizacion));
       setAutorizadoPor(firmasDet.autorizado_por || '');
 
       setProveedorSelectId('');
@@ -483,7 +468,6 @@ export default function ModalOrdenCompra({
 
       const urlExistente = String(ocEditando.archivo_url || '');
       setArchivoUrl(urlExistente.startsWith('data:') ? '' : urlExistente);
-      setArchivoAnalizadoNombre(det.archivo_nombre || '');
     } else {
       const proyDefault = proyectos[0];
       setNroOc(generarSiguienteCodigoOc());
@@ -501,7 +485,6 @@ export default function ModalOrdenCompra({
       setObservacionesComerciales('');
 
       setSolicitadoPor('');
-      setNivelAutorizacion(NIVELES_AUTORIZACION_MONTO[2]);
       setAutorizadoPor('');
 
       setProveedorSelectId('');
@@ -531,7 +514,6 @@ export default function ModalOrdenCompra({
         },
       ]);
       setArchivoUrl('');
-      setArchivoAnalizadoNombre('');
     }
   }, [abierto, ocEditando]);
 
@@ -559,13 +541,6 @@ export default function ModalOrdenCompra({
       Math.round((subtotalNetoItems + Number(costoFlete || 0) + totalImpuestos) * 100) / 100
     );
   }, [subtotalNetoItems, costoFlete, totalImpuestos]);
-
-  const nivelAutorizacionSugerido = useMemo(() => {
-    const equivUsd = moneda === 'USD' ? totalOrdenCompra : totalOrdenCompra / 1450;
-    if (equivUsd <= 2500) return NIVELES_AUTORIZACION_MONTO[0];
-    if (equivUsd <= 10000) return NIVELES_AUTORIZACION_MONTO[1];
-    return NIVELES_AUTORIZACION_MONTO[2];
-  }, [totalOrdenCompra, moneda]);
 
   const opcionesFormasPago: OpcionSelectPortal[] = useMemo(() => {
     const lista = [...formasPagoConfig];
@@ -612,15 +587,14 @@ export default function ModalOrdenCompra({
     setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.id !== id) : prev));
   };
 
-  const procesarPresupuestoLocalSinSubir = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Lee el presupuesto al vuelo y descarta el archivo inmediatamente sin guardarlo ni dejarlo cargado
+  const procesarPresupuestoLocalSinGuardar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setAnalizandoPresupuesto(true);
     setInfoLectura(null);
 
     try {
-      setArchivoAnalizadoNombre(file.name);
-
       const resultado = await extraerItemsPresupuestoPdf(file);
       const resumenDetectado: string[] = [];
 
@@ -668,7 +642,7 @@ export default function ModalOrdenCompra({
 
       if (resultado.items.length > 0) {
         setItems(resultado.items);
-        resumenDetectado.push(`${resultado.items.length} materiales cargados`);
+        resumenDetectado.push(`${resultado.items.length} materiales extraídos`);
       }
 
       if (resultado.impuestos) {
@@ -679,21 +653,18 @@ export default function ModalOrdenCompra({
           resultado.impuestos.iibb +
           resultado.impuestos.retenciones;
         if (sumaImp > 0) {
-          resumenDetectado.push(`Impuestos detectados ($${numATextoArg(sumaImp)})`);
+          resumenDetectado.push(`Impuestos ($${numATextoArg(sumaImp)})`);
         }
       }
 
-      if (resumenDetectado.length > 0) {
-        setInfoLectura(
-          `Lectura local completada (${file.name} no se sube a la nube): ${resumenDetectado.join(
-            ' · '
-          )}`
-        );
-      } else {
-        setInfoLectura(
-          `Archivo "${file.name}" analizado localmente. Completá los ítems manualmente y pegá el link de ubicación si querés vincularlo.`
-        );
-      }
+      setInfoLectura(
+        resumenDetectado.length > 0
+          ? `Datos extraídos (${resumenDetectado.join(' · ')}). Pegá el link de la carpeta destino a la derecha.`
+          : 'Lectura completada. Pegá el link de la carpeta destino a la derecha si querés vincularla.'
+      );
+
+      // Enfocar automáticamente el campo del link de carpeta destino
+      setTimeout(() => inputCarpetaLinkRef.current?.focus(), 100);
     } finally {
       e.target.value = '';
       setAnalizandoPresupuesto(false);
@@ -701,253 +672,33 @@ export default function ModalOrdenCompra({
   };
 
   const imprimirOrdenCompraPdf = () => {
-    const ventana = window.open('', '_blank', 'width=1000,height=850');
-    if (!ventana) return;
-
-    const nivelImprimir = limpiarNivelAutorizacionLegacy(nivelAutorizacion);
-
-    const filasItems = items
-      .filter((it) => it.descripcion.trim())
-      .map(
-        (it, idx) => `
-        <tr style="background:${idx % 2 === 1 ? '#f9fafb' : '#ffffff'};">
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:center;color:#6b7280;">${
-            idx + 1
-          }</td>
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;font-weight:700;">${
-            it.cantidad
-          }</td>
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 6px;">${it.descripcion}</td>
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:center;color:#374151;">${
-            it.unidad
-          }</td>
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;">${numATextoArg(
-            it.precioUnitario
-          )}</td>
-          <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:right;font-weight:700;">${numATextoArg(
-            it.subtotal
-          )}</td>
-        </tr>
-      `
-      )
-      .join('');
-
-    const filasImpuestosHtml = [
-      { label: 'Subtotal Neto Materiales', val: subtotalNetoItems, siempre: true },
-      { label: 'Flete / Envío', val: Number(costoFlete || 0), siempre: false },
-      { label: 'I.V.A. 21 %', val: impuestos.iva21, siempre: false },
-      { label: 'I.V.A. 10,5 %', val: impuestos.iva105, siempre: false },
-      { label: 'Percepciones IIBB', val: impuestos.iibb, siempre: false },
-      { label: 'Retenciones / Perc. IVA', val: impuestos.retenciones, siempre: false },
-      { label: 'Otros Impuestos', val: impuestos.otrosImpuestos, siempre: false },
-    ]
-      .filter((f) => f.siempre || Number(f.val || 0) > 0)
-      .map(
-        (f) => `
-        <div style="display:flex;justify-content:space-between;padding:2px 0;font-size:9.5px;">
-          <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${f.label}</span>
-          <span style="font-weight:${f.siempre ? '800' : '600'};color:#111827;">${moneda} $ ${numATextoArg(
-          Number(f.val || 0)
-        )}</span>
-        </div>
-      `
-      )
-      .join('');
-
-    const logoMbSvg = `
-      <svg width="78" height="62" viewBox="0 0 220 175" xmlns="http://www.w3.org/2000/svg" style="display:block;flex-shrink:0;">
-        <rect x="6" y="6" width="13" height="114" fill="#E5D100" />
-        <polygon points="19,6 27,6 63,96 99,6 113,6 113,120 100,120 100,32 67,114 58,114 25,32 25,120 19,120" fill="#4A4A48" />
-        <rect x="125" y="6" width="13" height="114" fill="#E5D100" />
-        <path d="M138,6 H176 C198,6 210,18 210,36 C210,50 202,58 190,62 C205,66 214,76 214,91 C214,110 200,120 177,120 H138 V108 H176 C192,108 200,101 200,90 C200,78 191,71 174,71 H138 V59 H173 C189,59 197,52 197,38 C197,25 189,18 174,18 H138 Z" fill="#4A4A48" />
-        <text x="110" y="146" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21.5" font-weight="300" letter-spacing="1.2" fill="#4A4A48">ARQUITECTURA S.A.</text>
-        <text x="110" y="167" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="600" fill="#4A4A48">Diseño y Construcción</text>
-      </svg>
-    `;
-
-    ventana.document.write(`
-      <html>
-        <head>
-          <title></title>
-          <style>
-            @page {
-              size: A4;
-              margin: 0;
-            }
-            html, body {
-              margin: 0;
-              padding: 0;
-              font-family: Arial, Helvetica, sans-serif;
-              color: #111827;
-              font-size: 9.5px;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            .hoja-a4 {
-              box-sizing: border-box;
-              width: 210mm;
-              min-height: 297mm;
-              padding: 11mm 13mm 22mm 13mm;
-              position: relative;
-              display: flex;
-              flex-direction: column;
-              justify-content: space-between;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin-top: 8px;
-            }
-            .pie-institucional {
-              position: fixed;
-              bottom: 0;
-              left: 0;
-              right: 0;
-              background: #9CA3AF;
-              color: #E5E7EB;
-              padding: 7px 14mm;
-              display: flex;
-              justify-content: flex-end;
-              align-items: center;
-              gap: 28px;
-              font-size: 9px;
-              font-weight: 700;
-              letter-spacing: 0.3px;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="hoja-a4">
-            <div>
-              <!-- ENCABEZADO -->
-              <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #E5D100;padding-bottom:8px;">
-                <div style="display:flex;align-items:center;gap:14px;">
-                  ${logoMbSvg}
-                  <div style="border-left:1.5px solid #e5e7eb;padding-left:12px;">
-                    <div style="display:flex;align-items:center;gap:8px;">
-                      <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.4px;color:#4A4A48;">ORDEN DE COMPRA</h1>
-                      <span style="background:#FEF9C3;border:1px solid #E5D100;color:#4A4A48;font-size:8px;font-weight:800;padding:1.5px 6px;border-radius:4px;">DOCUMENTO OFICIAL</span>
-                    </div>
-                    <p style="margin:3px 0 0;font-size:10.5px;font-weight:800;color:#111827;">MB Arquitectura SA</p>
-                    <p style="margin:1px 0 0;font-size:8.5px;color:#4b5563;">CUIT: 30-71624594-9 · Berazategui, Buenos Aires</p>
-                  </div>
-                </div>
-
-                <div style="text-align:right;background:#FEFCE8;border:1.5px solid #E5D100;border-radius:8px;padding:6px 10px;">
-                  <div style="font-size:14px;font-weight:900;color:#4A4A48;">N° ${nroOc}</div>
-                  <div style="margin-top:2px;font-size:9px;">Fecha: <strong>${fecha.split('-').reverse().join('/')}</strong></div>
-                  ${
-                    nroPresupuestoRef
-                      ? `<div style="font-size:9px;">Ref. Presupuesto: <strong>${nroPresupuestoRef}</strong></div>`
-                      : ''
-                  }
-                  <div style="font-size:9px;">Obra: <strong>${
-                    proyectoSeleccionado
-                      ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
-                      : 'General del Estudio'
-                  }</strong></div>
-                </div>
-              </div>
-
-              <!-- DATOS DEL PROVEEDOR -->
-              <div style="margin-top:8px;border:1px solid #d1d5db;border-left:4px solid #E5D100;border-radius:6px;padding:7px 10px;background:#f9fafb;">
-                <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#4A4A48;margin-bottom:4px;letter-spacing:0.5px;">Datos del Proveedor</div>
-                <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:2.5px 14px;font-size:9px;">
-                  <div><strong>Razón Social:</strong> ${razonSocial || '—'}</div>
-                  <div><strong>CUIT:</strong> ${cuit || '—'}</div>
-                  <div><strong>Condición IVA:</strong> ${condicionIva || '—'}</div>
-                  <div><strong>Contacto / Tel.:</strong> ${contactoProveedor || '—'}</div>
-                  <div><strong>Domicilio:</strong> ${domicilio || '—'}</div>
-                  <div><strong>E-mail:</strong> ${emailProveedor || '—'}</div>
-                </div>
-              </div>
-
-              <!-- TABLA COMPACTA DE MATERIALES -->
-              <table>
-                <thead>
-                  <tr style="background:#4A4A48;color:#ffffff;font-size:8.5px;border-bottom:2px solid #E5D100;">
-                    <th style="padding:4.5px 5px;width:26px;text-align:center;border-top-left-radius:5px;">#</th>
-                    <th style="padding:4.5px 5px;width:48px;text-align:right;">CANT.</th>
-                    <th style="padding:4.5px 6px;text-align:left;">DESCRIPCIÓN / MATERIAL</th>
-                    <th style="padding:4.5px 5px;width:48px;text-align:center;">UNIDAD</th>
-                    <th style="padding:4.5px 5px;width:82px;text-align:right;">UNIT. (${moneda})</th>
-                    <th style="padding:4.5px 5px;width:88px;text-align:right;border-top-right-radius:5px;">TOTAL (${moneda})</th>
-                  </tr>
-                </thead>
-                <tbody style="font-size:8.5px;">
-                  ${filasItems}
-                </tbody>
-              </table>
-
-              <!-- BLOQUE INFERIOR: CONDICIONES COMERCIALES + IMPUESTOS Y TOTAL -->
-              <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:14px;">
-                <div style="flex:1;border:1px solid #e5e7eb;border-radius:6px;padding:7px 9px;background:#f9fafb;font-size:8.5px;color:#1f2937;">
-                  <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#4A4A48;margin-bottom:4px;letter-spacing:0.4px;">Condiciones Comerciales Acordadas</div>
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;">
-                    <div><strong>Forma de pago:</strong> ${formaPago || '—'}</div>
-                    <div><strong>Validez de la oferta:</strong> ${validezOferta || '—'}</div>
-                    <div><strong>Costos de flete:</strong> ${modalidadFlete}${
-      Number(costoFlete || 0) > 0 ? ` (${moneda} $${numATextoArg(Number(costoFlete))})` : ''
-    }</div>
-                    <div><strong>Lugar de entrega:</strong> ${lugarEntrega || 'A coordinar en obra'}</div>
-                  </div>
-                  ${
-                    observacionesComerciales
-                      ? `<div style="margin-top:4px;padding-top:4px;border-top:1px dashed #d1d5db;"><strong>Observaciones:</strong> ${observacionesComerciales}</div>`
-                      : ''
-                  }
-                </div>
-
-                <div style="width:255px;border:1.5px solid #4A4A48;border-radius:8px;padding:7px 10px;background:#ffffff;flex-shrink:0;">
-                  ${filasImpuestosHtml}
-                  <div style="margin-top:5px;padding-top:5px;border-top:2px solid #E5D100;background:#FEF9C3;margin-left:-10px;margin-right:-10px;margin-bottom:-7px;padding-left:10px;padding-right:10px;padding-bottom:6px;border-bottom-left-radius:6px;border-bottom-right-radius:6px;display:flex;justify-content:space-between;align-items:center;">
-                    <span style="font-size:11px;font-weight:900;color:#4A4A48;">TOTAL</span>
-                    <span style="font-size:12px;font-weight:900;color:#111827;">${moneda} $ ${numATextoArg(
-      totalOrdenCompra
-    )}</span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- FIRMAS DE APROBACIÓN INTERNAS -->
-              <div style="margin-top:10px;border:1px solid #e5e7eb;border-left:4px solid #4A4A48;border-radius:6px;padding:6px 10px;background:#ffffff;display:grid;grid-template-columns:1fr 1.3fr;gap:12px;font-size:8.5px;">
-                <div>
-                  <div style="font-size:7.5px;font-weight:800;text-transform:uppercase;color:#6b7280;">Solicitado por</div>
-                  <div style="font-size:9.5px;font-weight:800;color:#111827;margin-top:2px;">${
-                    solicitadoPor || '—'
-                  }</div>
-                </div>
-                <div>
-                  <div style="font-size:7.5px;font-weight:800;text-transform:uppercase;color:#6b7280;">Autorizado por · Nivel de Aprobación</div>
-                  <div style="font-size:9.5px;font-weight:800;color:#111827;margin-top:2px;">${
-                    autorizadoPor || '—'
-                  }</div>
-                  <div style="font-size:8px;color:#4A4A48;margin-top:1px;">${nivelImprimir}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- PIE DE PÁGINA INSTITUCIONAL MB ARQUITECTURA SA -->
-          <div class="pie-institucional">
-            <div style="color:#F3F4F6;">Calle 145 N°636 - Berazategui - Buenos Aires CP 1884</div>
-            <div style="text-align:right;line-height:1.35;color:#F3F4F6;">
-              <div>info@mbarquitectura.com.ar</div>
-              <div>(011)20987166</div>
-              <div>www.mbarquitectura.com.ar</div>
-            </div>
-          </div>
-
-          <script>
-            window.onload = function() {
-              document.title = "";
-              window.print();
-            };
-          </script>
-        </body>
-      </html>
-    `);
-    ventana.document.close();
+    imprimirOrdenCompraDocumento({
+      nroOc,
+      fecha,
+      nroPresupuestoRef,
+      proyectoTexto: proyectoSeleccionado
+        ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
+        : 'General del Estudio',
+      razonSocial,
+      cuit,
+      condicionIva,
+      domicilio,
+      emailProveedor,
+      contactoProveedor,
+      moneda,
+      items,
+      subtotalNeto: subtotalNetoItems,
+      costoFlete,
+      impuestos,
+      totalOrdenCompra,
+      formaPago,
+      validezOferta,
+      modalidadFlete,
+      lugarEntrega,
+      observacionesComerciales,
+      solicitadoPor,
+      autorizadoPor,
+    });
   };
 
   const guardarOrdenCompra = async (e: React.FormEvent) => {
@@ -1001,7 +752,6 @@ export default function ModalOrdenCompra({
         nro_presupuesto: nroPresupuestoRef.trim() || null,
         condiciones_pago: condicionesResumenTexto,
         lugar_entrega: lugarEntrega.trim() || null,
-        archivo_nombre: archivoAnalizadoNombre || null,
         condiciones_comerciales: {
           forma_pago: formaPago,
           lugar_entrega: lugarEntrega.trim() || null,
@@ -1012,7 +762,6 @@ export default function ModalOrdenCompra({
         },
         firmas_aprobacion: {
           solicitado_por: solicitadoPor.trim() || null,
-          nivel_autorizacion: limpiarNivelAutorizacionLegacy(nivelAutorizacion),
           autorizado_por: autorizadoPor.trim() || null,
         },
         proveedor_datos: {
@@ -1182,7 +931,7 @@ export default function ModalOrdenCompra({
               {/* ===================================================================== */}
               {solapaActiva === 'materiales' && (
                 <>
-                  {/* LECTURA LOCAL DE PRESUPUESTO + LINK DE UBICACIÓN EXTERNA */}
+                  {/* EXTRACCIÓN RÁPIDA + LINK DE CARPETA DESTINO */}
                   <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
                     <div className="flex flex-wrap justify-between items-center gap-2">
                       <div>
@@ -1191,7 +940,7 @@ export default function ModalOrdenCompra({
                           Leer Presupuesto (Extracción rápida sin cargar peso en la base)
                         </div>
                         <p className="text-[11px] text-gray-400 mt-0.5">
-                          Seleccioná el PDF o imagen para extraer materiales, precios e IVA al instante. El archivo no se sube a la nube; guardá su link de ubicación abajo si querés vincularlo.
+                          Seleccioná el PDF o imagen para autocompletar materiales, precios e IVA. El archivo no queda guardado; pegá el link de la carpeta destino a la derecha.
                         </p>
                       </div>
 
@@ -1201,7 +950,7 @@ export default function ModalOrdenCompra({
                           onClick={() => setVisorPrevio(true)}
                           className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Eye className="w-3.5 h-3.5" /> Abrir enlace
+                          <Eye className="w-3.5 h-3.5" /> Abrir carpeta / enlace
                         </button>
                       )}
                     </div>
@@ -1215,18 +964,16 @@ export default function ModalOrdenCompra({
                         )}
                         <span className="text-xs font-extrabold text-[#D4EE36]">
                           {analizandoPresupuesto
-                            ? 'Leyendo presupuesto...'
+                            ? 'Extrayendo datos del presupuesto...'
                             : 'Leer datos desde PDF o Imagen'}
                         </span>
                         <span className="text-[10px] text-gray-400 mt-0.5">
-                          {archivoAnalizadoNombre
-                            ? `Último leído: ${archivoAnalizadoNombre}`
-                            : 'Lectura local instantánea (0 KB en base de datos)'}
+                          Lectura instantánea (el archivo no se guarda)
                         </span>
                         <input
                           type="file"
                           accept=".pdf,image/*"
-                          onChange={procesarPresupuestoLocalSinSubir}
+                          onChange={procesarPresupuestoLocalSinGuardar}
                           className="hidden"
                         />
                       </label>
@@ -1234,17 +981,18 @@ export default function ModalOrdenCompra({
                       <div className="md:col-span-6 space-y-1.5">
                         <label className="block text-[11px] font-bold text-gray-300 flex items-center gap-1.5">
                           <Link2 className="w-3.5 h-3.5 text-[#EAB308]" />
-                          Link con la ubicación del presupuesto / factura:
+                          Link de la carpeta destino (Google Drive / ubicación):
                         </label>
                         <input
+                          ref={inputCarpetaLinkRef}
                           type="text"
                           value={archivoUrl}
                           onChange={(e) => setArchivoUrl(e.target.value)}
-                          placeholder="https://drive.google.com/... o ruta de carpeta compartida"
+                          placeholder="https://drive.google.com/drive/folders/..."
                           className="w-full bg-[#141414] border border-gray-700 focus:border-[#EAB308] rounded-xl px-3 py-2 text-xs text-white outline-none"
                         />
                         <p className="text-[10px] text-gray-400">
-                          Se guarda únicamente el enlace liviano para abrir el documento sin ralentizar el sistema.
+                          Se guarda únicamente el link de la carpeta destino sin ralentizar el sistema.
                         </p>
                       </div>
                     </div>
@@ -1754,13 +1502,13 @@ export default function ModalOrdenCompra({
 
                       <div className="md:col-span-3">
                         <label className="block text-[11px] font-bold text-gray-300 mb-1 flex items-center gap-1">
-                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Link Presupuesto / Factura
+                          <Link2 className="w-3 h-3 text-[#EAB308]" /> Link Carpeta Destino
                         </label>
                         <input
                           type="text"
                           value={archivoUrl}
                           onChange={(e) => setArchivoUrl(e.target.value)}
-                          placeholder="https://drive.google.com/..."
+                          placeholder="https://drive.google.com/drive/folders/..."
                           className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
                         />
                       </div>
@@ -1769,24 +1517,13 @@ export default function ModalOrdenCompra({
 
                   {/* FIRMAS DE APROBACIÓN INTERNA */}
                   <div className="bg-[#1C1C1C] border border-gray-800 rounded-2xl p-4 space-y-3">
-                    <div className="flex flex-wrap justify-between items-center gap-2">
-                      <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
-                        Firmas de Aprobación Interna (Solicitud y Autorización por Monto)
-                      </div>
-                      {limpiarNivelAutorizacionLegacy(nivelAutorizacion) !== nivelAutorizacionSugerido && (
-                        <button
-                          type="button"
-                          onClick={() => setNivelAutorizacion(nivelAutorizacionSugerido)}
-                          className="text-[10px] font-bold text-[#D4EE36] hover:underline cursor-pointer"
-                        >
-                          Aplicar nivel sugerido según monto
-                        </button>
-                      )}
+                    <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#D4EE36]" />
+                      Firmas de Aprobación Interna
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                      <div className="md:col-span-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
                         <label className="block text-[11px] font-bold text-gray-300 mb-1">
                           Solicita la Compra
                         </label>
@@ -1798,22 +1535,7 @@ export default function ModalOrdenCompra({
                         />
                       </div>
 
-                      <div className="md:col-span-5">
-                        <label className="block text-[11px] font-bold text-gray-300 mb-1">
-                          Nivel de Autorización según Monto
-                        </label>
-                        <SelectPortalOscuro
-                          valor={limpiarNivelAutorizacionLegacy(nivelAutorizacion)}
-                          accentColor="lime"
-                          opciones={NIVELES_AUTORIZACION_MONTO.map((niv) => ({
-                            valor: niv,
-                            etiqueta: niv,
-                          }))}
-                          onChange={(niv) => setNivelAutorizacion(niv)}
-                        />
-                      </div>
-
-                      <div className="md:col-span-3">
+                      <div>
                         <label className="block text-[11px] font-bold text-gray-300 mb-1">
                           Autoriza (Personal Admin.)
                         </label>
@@ -1883,7 +1605,7 @@ export default function ModalOrdenCompra({
       <VisorArchivoModal
         abierto={visorPrevio}
         url={archivoUrl}
-        titulo={`Presupuesto / Factura · ${nroOc}`}
+        titulo={`Carpeta Destino · ${nroOc}`}
         onClose={() => setVisorPrevio(false)}
       />
     </>
