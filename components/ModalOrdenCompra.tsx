@@ -425,7 +425,7 @@ export default function ModalOrdenCompra({
       .filter((it) => it.descripcion.trim())
       .map(
         (it, idx) => `
-        <tr>
+        <tr style="background:${idx % 2 === 1 ? '#f9fafb' : '#ffffff'};">
           <td style="border-bottom:1px solid #e5e7eb;padding:3px 5px;text-align:center;color:#6b7280;">${
             idx + 1
           }</td>
@@ -468,6 +468,24 @@ export default function ModalOrdenCompra({
       )
       .join('');
 
+    // Isotipo vectorial exacto de MB Arquitectura SA (gris #4A4A48 y amarillo #E5D100)
+    const logoMbSvg = `
+      <svg width="78" height="62" viewBox="0 0 220 175" xmlns="http://www.w3.org/2000/svg" style="display:block;flex-shrink:0;">
+        <!-- Barra izquierda amarilla de la M -->
+        <rect x="6" y="6" width="13" height="114" fill="#E5D100" />
+        <!-- Cuerpo gris grafito de la M -->
+        <polygon points="19,6 27,6 63,96 99,6 113,6 113,120 100,120 100,32 67,114 58,114 25,32 25,120 19,120" fill="#4A4A48" />
+        <!-- Barra izquierda amarilla de la B -->
+        <rect x="125" y="6" width="13" height="114" fill="#E5D100" />
+        <!-- Cuerpo gris grafito de la B -->
+        <path d="M138,6 H176 C198,6 210,18 210,36 C210,50 202,58 190,62 C205,66 214,76 214,91 C214,110 200,120 177,120 H138 V108 H176 C192,108 200,101 200,90 C200,78 191,71 174,71 H138 V59 H173 C189,59 197,52 197,38 C197,25 189,18 174,18 H138 Z" fill="#4A4A48" />
+        <!-- Texto inferior ARQUITECTURA S.A. -->
+        <text x="110" y="146" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="21.5" font-weight="300" letter-spacing="1.2" fill="#4A4A48">ARQUITECTURA S.A.</text>
+        <!-- Subtítulo Diseño y Construcción -->
+        <text x="110" y="167" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="14.5" font-weight="600" fill="#4A4A48">Diseño y Construcción</text>
+      </svg>
+    `;
+
     ventana.document.write(`
       <html>
         <head>
@@ -479,26 +497,22 @@ export default function ModalOrdenCompra({
           </style>
         </head>
         <body>
-          <!-- ENCABEZADO CON LOGO MB ARQUITECTURA Y DETALLES EN AMARILLO -->
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #EAB308;padding-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <!-- Logo MB Arquitectura -->
-              <div style="width:46px;height:46px;border-radius:10px;background:#121212;border:2px solid #EAB308;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;">
-                <span style="color:#EAB308;font-weight:900;font-size:17px;letter-spacing:-0.5px;line-height:1;">MB</span>
-                <span style="color:#ffffff;font-weight:700;font-size:5.5px;letter-spacing:1.2px;margin-top:2px;">ARQ</span>
-              </div>
-              <div>
+          <!-- ENCABEZADO CON LOGO OFICIAL MB ARQUITECTURA Y DETALLES EN AMARILLO -->
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #E5D100;padding-bottom:8px;">
+            <div style="display:flex;align-items:center;gap:14px;">
+              ${logoMbSvg}
+              <div style="border-left:1.5px solid #e5e7eb;padding-left:12px;">
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.4px;color:#111827;">ORDEN DE COMPRA</h1>
-                  <span style="background:#FEF08A;border:1px solid #EAB308;color:#713F12;font-size:8px;font-weight:800;padding:1.5px 6px;border-radius:4px;">DOCUMENTO OFICIAL</span>
+                  <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:0.4px;color:#4A4A48;">ORDEN DE COMPRA</h1>
+                  <span style="background:#FEF9C3;border:1px solid #E5D100;color:#4A4A48;font-size:8px;font-weight:800;padding:1.5px 6px;border-radius:4px;">DOCUMENTO OFICIAL</span>
                 </div>
-                <p style="margin:2px 0 0;font-size:11px;font-weight:800;color:#111827;">MB Arquitectura SA</p>
+                <p style="margin:3px 0 0;font-size:10.5px;font-weight:800;color:#111827;">MB Arquitectura SA</p>
                 <p style="margin:1px 0 0;font-size:8.5px;color:#4b5563;">CUIT: 30-71624594-9 · Buenos Aires, Argentina</p>
               </div>
             </div>
 
-            <div style="text-align:right;background:#FFFBEB;border:1.5px solid #EAB308;border-radius:8px;padding:6px 10px;">
-              <div style="font-size:14px;font-weight:900;color:#111827;">N° ${nroOc}</div>
+            <div style="text-align:right;background:#FEFCE8;border:1.5px solid #E5D100;border-radius:8px;padding:6px 10px;">
+              <div style="font-size:14px;font-weight:900;color:#4A4A48;">N° ${nroOc}</div>
               <div style="margin-top:2px;font-size:9px;">Fecha: <strong>${fecha.split('-').reverse().join('/')}</strong></div>
               ${
                 nroPresupuestoRef
@@ -514,8 +528,8 @@ export default function ModalOrdenCompra({
           </div>
 
           <!-- DATOS DEL PROVEEDOR -->
-          <div style="margin-top:8px;border:1px solid #d1d5db;border-left:4px solid #EAB308;border-radius:6px;padding:7px 10px;background:#f9fafb;">
-            <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#854D0E;margin-bottom:4px;letter-spacing:0.5px;">Datos del Proveedor</div>
+          <div style="margin-top:8px;border:1px solid #d1d5db;border-left:4px solid #E5D100;border-radius:6px;padding:7px 10px;background:#f9fafb;">
+            <div style="font-size:8px;font-weight:800;text-transform:uppercase;color:#4A4A48;margin-bottom:4px;letter-spacing:0.5px;">Datos del Proveedor</div>
             <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:2.5px 14px;font-size:9px;">
               <div><strong>Razón Social:</strong> ${razonSocial || '—'}</div>
               <div><strong>CUIT:</strong> ${cuit || '—'}</div>
@@ -526,10 +540,10 @@ export default function ModalOrdenCompra({
             </div>
           </div>
 
-          <!-- TABLA COMPACTA DE MATERIALES -->
+          <!-- TABLA COMPACTA DE MATERIALES (ENCABEZADO GRIS DEL LOGO + LETRAS BLANCAS) -->
           <table>
             <thead>
-              <tr style="background:#181818;color:#ffffff;font-size:8.5px;">
+              <tr style="background:#4A4A48;color:#ffffff;font-size:8.5px;border-bottom:2px solid #E5D100;">
                 <th style="padding:4.5px 5px;width:26px;text-align:center;border-top-left-radius:5px;">#</th>
                 <th style="padding:4.5px 5px;width:48px;text-align:right;">CANT.</th>
                 <th style="padding:4.5px 6px;text-align:left;">DESCRIPCIÓN / MATERIAL</th>
@@ -558,20 +572,15 @@ export default function ModalOrdenCompra({
               }
             </div>
 
-            <div style="width:260px;border:1.5px solid #181818;border-radius:8px;padding:7px 10px;background:#ffffff;">
+            <div style="width:260px;border:1.5px solid #4A4A48;border-radius:8px;padding:7px 10px;background:#ffffff;">
               ${filasImpuestosHtml}
-              <div style="margin-top:5px;padding-top:5px;border-top:2px solid #EAB308;background:#FEF9C3;margin-left:-10px;margin-right:-10px;margin-bottom:-7px;padding-left:10px;padding-right:10px;padding-bottom:6px;border-bottom-left-radius:6px;border-bottom-right-radius:6px;display:flex;justify-content:space-between;align-items:center;">
-                <span style="font-size:11px;font-weight:900;color:#111827;">TOTAL</span>
+              <div style="margin-top:5px;padding-top:5px;border-top:2px solid #E5D100;background:#FEF9C3;margin-left:-10px;margin-right:-10px;margin-bottom:-7px;padding-left:10px;padding-right:10px;padding-bottom:6px;border-bottom-left-radius:6px;border-bottom-right-radius:6px;display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-size:11px;font-weight:900;color:#4A4A48;">TOTAL</span>
                 <span style="font-size:12px;font-weight:900;color:#111827;">${moneda} $ ${numATextoArg(
       totalOrdenCompra
     )}</span>
               </div>
             </div>
-          </div>
-
-          <div style="margin-top:34px;display:flex;justify-content:space-between;padding:0 24px;">
-            <div style="border-top:1px solid #6b7280;width:190px;text-align:center;padding-top:4px;font-size:8.5px;color:#374151;">Autorizado por MB Arquitectura SA</div>
-            <div style="border-top:1px solid #6b7280;width:190px;text-align:center;padding-top:4px;font-size:8.5px;color:#374151;">Conformidad Proveedor</div>
           </div>
 
           <script>window.onload = function() { window.print(); };</script>
