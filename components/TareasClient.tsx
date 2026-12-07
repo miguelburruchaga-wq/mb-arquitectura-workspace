@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -20,9 +20,7 @@ import {
   ChevronRight,
   Check,
   CheckCircle2,
-  Folder,
   Tag,
-  RefreshCw,
   Trash2,
 } from 'lucide-react';
 
@@ -32,6 +30,20 @@ const COLUMNAS_KANBAN = [
   { id: 'En Revisión', label: 'EN REVISIÓN', dot: 'bg-purple-400', badge: 'text-purple-400 border-purple-500/40 bg-purple-950/50' },
   { id: 'Finalizado', label: 'COMPLETADAS', dot: 'bg-emerald-400', badge: 'text-emerald-400 border-emerald-500/40 bg-emerald-950/50' },
 ];
+
+function formatearFechaCorta(iso?: string | null): string {
+  if (!iso) return '—';
+  const [y, m, d] = String(iso).split('T')[0].split('-');
+  if (!y || !m || !d) return String(iso);
+  return `${d}/${m}/${y}`;
+}
+
+function formatearFechaMini(iso?: string | null): string {
+  if (!iso) return '';
+  const [y, m, d] = String(iso).split('T')[0].split('-');
+  if (!y || !m || !d) return '';
+  return `${d}/${m}/${y.slice(-2)}`;
+}
 
 export default function TareasClient({
   tareasIniciales = [],
@@ -47,6 +59,11 @@ export default function TareasClient({
   compacto?: boolean;
 }) {
   const router = useRouter();
+  const [tareas, setTareas] = useState<any[]>(tareasIniciales);
+
+  useEffect(() => {
+    setTareas(tareasIniciales);
+  }, [tareasIniciales]);
 
   const [vista, setVista] = useState<'lista' | 'kanban' | 'cronograma'>('lista');
 
@@ -62,8 +79,8 @@ export default function TareasClient({
   const [pagina, setPagina] = useState(1);
   const [filasPorPagina, setFilasPorPagina] = useState(10);
 
-  const [escalaCrono, setEscalaCrono] = useState<'Semana' | 'Mes' | 'Trimestre' | 'Semestre' | 'Año'>('Semestre');
-  const [offsetMeses, setOffsetMeses] = useState(0);
+  const [zoomCrono, setZoomCrono] = useState<'semana' | 'mes' | 'trimestre' | 'anio' | 'todo'>('todo');
+  const [offsetCrono, setOffsetCrono] = useState(0);
 
   const [modalAbierto, setModalAbierto] = useState(false);
   const [tareaEditando, setTareaEditando] = useState<any | null>(null);
@@ -72,13 +89,6 @@ export default function TareasClient({
   const mostrarToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
-  };
-
-  const formatearFechaCorta = (iso: string) => {
-    if (!iso) return '—';
-    const [y, m, d] = String(iso).split('T')[0].split('-');
-    if (!y || !m || !d) return iso;
-    return `${d}/${m}/${y}`;
   };
 
   const normalizarEstado = (est: string) => {
@@ -96,9 +106,98 @@ export default function TareasClient({
     return Boolean(t.fecha_vencimiento && String(t.fecha_vencimiento).split('T')[0] < hoyIso);
   };
 
+  const calcularAvanceTarea = (t: any): number => {
+    const est = normalizarEstado(t.estado);
+    if (est === 'Finalizado' || t.fecha_fin_real) return 100;
+    if (typeof t.porcentaje_avance === 'number' && t.porcentaje_avance > 0) {
+      return Math.min(100, Math.max(0, Math.round(t.porcentaje_avance)));
+    }
+    if (est === 'En Revisión') return 85;
+    if (est === 'En Curso') {
+      const iniStr = String(t.fecha_inicio_real || t.fecha_inicio || '').split('T')[0];
+      const finStr = String(t.fecha_vencimiento || '').split('T')[0];
+      if (iniStr && finStr) {
+        const s = new Date(iniStr + 'T00:00:00').getTime();
+        const e = new Date(finStr + 'T23:59:59').getTime();
+        const hoyMs = new Date().setHours(12, 0, 0, 0);
+        if (!Number.isNaN(s) && !Number.isNaN(e) && e > s && hoyMs > s) {
+          const pct = Math.round(((hoyMs - s) / (e - s)) * 100);
+          return Math.max(15, Math.min(90, pct));
+        }
+      }
+      return 50;
+    }
+    return 0;
+  };
+
+  const obtenerRangoRealTarea = (t: any): { ini: string; fin: string; etiquetaFin: string } | null => {
+    const est = normalizarEstado(t.estado);
+    const hoyStr = new Date().toISOString().split('T')[0];
+    const iniReal = t.fecha_inicio_real ? String(t.fecha_inicio_real).split('T')[0] : '';
+    const finReal = t.fecha_fin_real ? String(t.fecha_fin_real).split('T')[0] : '';
+    const iniPlan = t.fecha_inicio ? String(t.fecha_inicio).split('T')[0] : '';
+
+    if (iniReal) {
+      if (iniReal > hoyStr && !finReal) return null;
+      const fin = finReal || (est === 'Finalizado' ? String(t.fecha_vencimiento || hoyStr).split('T')[0] : hoyStr);
+      return {
+        ini: iniReal,
+        fin,
+        etiquetaFin: finReal || est === 'Finalizado' ? formatearFechaMini(fin) : 'Hoy',
+      };
+    }
+
+    if (est === 'En Curso' || est === 'En Revisión' || est === 'Finalizado') {
+      const ini = iniPlan || hoyStr;
+      if (ini > hoyStr && est !== 'Finalizado') return null;
+      const fin = finReal || (est === 'Finalizado' ? String(t.fecha_vencimiento || hoyStr).split('T')[0] : hoyStr);
+      return {
+        ini,
+        fin,
+        etiquetaFin: finReal || est === 'Finalizado' ? formatearFechaMini(fin) : 'Hoy',
+      };
+    }
+
+    if (iniPlan && iniPlan <= hoyStr) {
+      return {
+        ini: iniPlan,
+        fin: hoyStr,
+        etiquetaFin: 'Hoy',
+      };
+    }
+
+    return null;
+  };
+
   const cambiarEstadoTarea = async (tareaId: number, nuevoEstado: string) => {
+    setTareas((prev) =>
+      prev.map((item) => (item.id === tareaId ? { ...item, estado: nuevoEstado } : item))
+    );
     await supabase.from('tareas').update({ estado: nuevoEstado }).eq('id', tareaId);
     mostrarToast(`Tarea movida a ${nuevoEstado}`);
+    router.refresh();
+  };
+
+  const actualizarFechaCronogramaTarea = async (
+    tarea: any,
+    campo: 'fecha_inicio' | 'fecha_vencimiento' | 'fecha_inicio_real' | 'fecha_fin_real',
+    valor: string
+  ) => {
+    const valLimpio = valor || null;
+    setTareas((prev) =>
+      prev.map((item) => (item.id === tarea.id ? { ...item, [campo]: valLimpio } : item))
+    );
+
+    const { error } = await supabase
+      .from('tareas')
+      .update({ [campo]: valLimpio })
+      .eq('id', tarea.id);
+
+    if (error) {
+      mostrarToast('Fecha actualizada en vista');
+    } else {
+      mostrarToast('Fecha de cronograma actualizada');
+    }
     router.refresh();
   };
 
@@ -125,6 +224,7 @@ export default function TareasClient({
         subtitulo: t.proyecto_codigo ? `${t.proyecto_codigo} · ${t.proyecto_nombre || ''}` : '',
         registro: t,
       });
+      setTareas((prev) => prev.filter((item) => item.id !== t.id));
       mostrarToast('Tarea enviada a papelera');
       router.refresh();
     } catch (err: any) {
@@ -133,9 +233,9 @@ export default function TareasClient({
   };
 
   const tareasBase = useMemo(() => {
-    if (!proyectoFijoCodigo) return tareasIniciales;
-    return tareasIniciales.filter((t) => t.proyecto_codigo === proyectoFijoCodigo);
-  }, [tareasIniciales, proyectoFijoCodigo]);
+    if (!proyectoFijoCodigo) return tareas;
+    return tareas.filter((t) => t.proyecto_codigo === proyectoFijoCodigo);
+  }, [tareas, proyectoFijoCodigo]);
 
   const stats = useMemo(() => {
     let pendientes = 0;
@@ -217,6 +317,15 @@ export default function TareasClient({
     filtroPeriodo,
   ]);
 
+  const tareasOrdenadasCronograma = useMemo(() => {
+    return [...tareasFiltradas].sort((a, b) => {
+      const fA = String(a.fecha_inicio || a.fecha_inicio_real || a.fecha_vencimiento || '9999-12-31');
+      const fB = String(b.fecha_inicio || b.fecha_inicio_real || b.fecha_vencimiento || '9999-12-31');
+      if (fA !== fB) return fA.localeCompare(fB);
+      return String(a.titulo || '').localeCompare(String(b.titulo || ''));
+    });
+  }, [tareasFiltradas]);
+
   const totalPaginas = Math.max(1, Math.ceil(tareasFiltradas.length / filasPorPagina));
   const inicio = (pagina - 1) * filasPorPagina;
   const tareasPaginadas = tareasFiltradas.slice(inicio, inicio + filasPorPagina);
@@ -243,49 +352,256 @@ export default function TareasClient({
     URL.revokeObjectURL(url);
   };
 
-  const datosCronograma = useMemo(() => {
+  // =========================================================================
+  // LÓGICA DE RANGO Y BARRAS DOBLES DEL CRONOGRAMA (IDÉNTICA A PROYECTOS)
+  // =========================================================================
+  const rangoCronograma = useMemo(() => {
     const hoy = new Date();
-    const cantidadMeses =
-      escalaCrono === 'Semana'
-        ? 1
-        : escalaCrono === 'Mes'
-        ? 2
-        : escalaCrono === 'Trimestre'
-        ? 3
-        : escalaCrono === 'Año'
-        ? 12
-        : 7;
+    const columnas: { key: string; label: string; startMs: number; endMs: number }[] = [];
 
-    const fechaBase = new Date(hoy.getFullYear(), hoy.getMonth() - Math.floor(cantidadMeses / 2) + offsetMeses, 1);
-    const fechaFin = new Date(fechaBase.getFullYear(), fechaBase.getMonth() + cantidadMeses, 0);
+    if (zoomCrono === 'semana') {
+      const lunes = new Date(hoy);
+      lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7) + offsetCrono * 7);
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(lunes);
+        d.setDate(lunes.getDate() + i);
+        const s = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0).getTime();
+        const e = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59).getTime();
+        const diaStr = d.toLocaleDateString('es-AR', {
+          weekday: 'short',
+          day: '2-digit',
+          month: '2-digit',
+        });
+        columnas.push({
+          key: d.toISOString(),
+          label: diaStr.charAt(0).toUpperCase() + diaStr.slice(1),
+          startMs: s,
+          endMs: e,
+        });
+      }
+    } else if (zoomCrono === 'mes') {
+      const baseMes = new Date(hoy.getFullYear(), hoy.getMonth() + offsetCrono, 1);
+      const diasEnMes = new Date(baseMes.getFullYear(), baseMes.getMonth() + 1, 0).getDate();
+      for (let dia = 1; dia <= diasEnMes; dia += 3) {
+        const finDia = Math.min(diasEnMes, dia + 2);
+        const s = new Date(baseMes.getFullYear(), baseMes.getMonth(), dia, 0, 0, 0).getTime();
+        const e = new Date(baseMes.getFullYear(), baseMes.getMonth(), finDia, 23, 59, 59).getTime();
+        columnas.push({
+          key: `${baseMes.getFullYear()}-${baseMes.getMonth()}-${dia}`,
+          label: `${String(dia).padStart(2, '0')}/${String(baseMes.getMonth() + 1).padStart(
+            2,
+            '0'
+          )}`,
+          startMs: s,
+          endMs: e,
+        });
+      }
+    } else if (zoomCrono === 'trimestre' || zoomCrono === 'anio') {
+      const cantMeses = zoomCrono === 'trimestre' ? 3 : 12;
+      const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth() + offsetCrono * cantMeses, 1);
+      for (let i = 0; i < cantMeses; i++) {
+        const d = new Date(inicioMes.getFullYear(), inicioMes.getMonth() + i, 1);
+        const s = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0).getTime();
+        const e = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59).getTime();
+        const nombreMes = d.toLocaleDateString('es-AR', { month: 'short', year: '2-digit' });
+        columnas.push({
+          key: `${d.getFullYear()}-${d.getMonth()}`,
+          label: nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1),
+          startMs: s,
+          endMs: e,
+        });
+      }
+    } else {
+      const fechas: number[] = [Date.now()];
+      tareasOrdenadasCronograma.forEach((t) => {
+        [t.fecha_inicio, t.fecha_vencimiento, t.fecha_inicio_real, t.fecha_fin_real].forEach(
+          (f) => {
+            if (f) {
+              const iso = String(f).split('T')[0];
+              const ms = new Date(iso + 'T00:00:00').getTime();
+              if (!Number.isNaN(ms)) fechas.push(ms);
+            }
+          }
+        );
+      });
+      const minT = Math.min(...fechas);
+      const maxT = Math.max(...fechas);
+      const inicio = new Date(minT);
+      inicio.setDate(1);
+      inicio.setMonth(inicio.getMonth() - 1 + offsetCrono);
 
-    const meses: { label: string; dias: number[] }[] = [];
-    for (let i = 0; i < cantidadMeses; i++) {
-      const d = new Date(fechaBase.getFullYear(), fechaBase.getMonth() + i, 1);
-      const nombreMes = d.toLocaleDateString('es-AR', { month: 'long' });
-      const label = i === 0 ? `${nombreMes} de ${d.getFullYear()}` : nombreMes;
-      meses.push({ label, dias: [2, 9, 16, 23, 30] });
+      const fin = new Date(maxT);
+      fin.setDate(1);
+      fin.setMonth(fin.getMonth() + 2 + offsetCrono);
+
+      const cursor = new Date(inicio);
+      while (cursor <= fin && columnas.length < 36) {
+        const y = cursor.getFullYear();
+        const m = cursor.getMonth();
+        const s = new Date(y, m, 1, 0, 0, 0).getTime();
+        const e = new Date(y, m + 1, 0, 23, 59, 59).getTime();
+        const nombreMes = cursor.toLocaleDateString('es-AR', { month: 'short', year: '2-digit' });
+        columnas.push({
+          key: `${y}-${m}`,
+          label: nombreMes.charAt(0).toUpperCase() + nombreMes.slice(1),
+          startMs: s,
+          endMs: e,
+        });
+        cursor.setMonth(cursor.getMonth() + 1);
+      }
     }
 
-    const totalMs = Math.max(1, fechaFin.getTime() - fechaBase.getTime());
-    const pctHoy = Math.min(
-      100,
-      Math.max(0, ((hoy.getTime() - fechaBase.getTime()) / totalMs) * 100)
-    );
+    const totalStart = columnas[0]?.startMs || Date.now();
+    const totalEnd = columnas[columnas.length - 1]?.endMs || Date.now() + 86400000 * 180;
 
-    const calcularPosicion = (inicioIso?: string, finIso?: string) => {
-      const fIni = inicioIso ? new Date(`${String(inicioIso).split('T')[0]}T12:00:00`) : new Date(hoy.getTime() - 7 * 86400000);
-      const fFin = finIso ? new Date(`${String(finIso).split('T')[0]}T12:00:00`) : new Date(fIni.getTime() + 14 * 86400000);
-      const left = ((fIni.getTime() - fechaBase.getTime()) / totalMs) * 100;
-      const width = Math.max(8, ((fFin.getTime() - fIni.getTime()) / totalMs) * 100);
-      return {
-        left: Math.min(82, Math.max(2, left)),
-        width: Math.min(35, Math.max(14, width)),
-      };
+    return { columnas, totalStart, totalEnd };
+  }, [tareasOrdenadasCronograma, zoomCrono, offsetCrono]);
+
+  const calcularPosicionBarra = (ini?: string | null, fin?: string | null) => {
+    if (!ini) return null;
+    const iniIso = String(ini).split('T')[0];
+    const s = new Date(iniIso + 'T00:00:00').getTime();
+    if (Number.isNaN(s)) return null;
+    const finIso = fin ? String(fin).split('T')[0] : '';
+    const eRaw = finIso ? new Date(finIso + 'T23:59:59').getTime() : s + 86400000 * 7;
+    const e = Math.max(s + 86400000 * 1, Number.isNaN(eRaw) ? s + 86400000 * 7 : eRaw);
+
+    if (e < rangoCronograma.totalStart || s > rangoCronograma.totalEnd) return null;
+
+    const sClamp = Math.max(s, rangoCronograma.totalStart);
+    const eClamp = Math.min(e, rangoCronograma.totalEnd);
+
+    const span = Math.max(1, rangoCronograma.totalEnd - rangoCronograma.totalStart);
+    const leftPct = Math.max(0, Math.min(98, ((sClamp - rangoCronograma.totalStart) / span) * 100));
+    const widthPct = Math.max(2, ((eClamp - sClamp) / span) * 100);
+    const finalWidthPct = Math.min(100 - leftPct, widthPct);
+
+    const cabeAdentro = finalWidthPct >= 15;
+    const ponerALaIzquierda = !cabeAdentro && leftPct > 72;
+
+    return {
+      left: `${leftPct}%`,
+      width: `${finalWidthPct}%`,
+      leftPct,
+      finalWidthPct,
+      cabeAdentro,
+      ponerALaIzquierda,
     };
+  };
 
-    return { meses, pctHoy, diaHoy: hoy.getDate(), calcularPosicion };
-  }, [escalaCrono, offsetMeses]);
+  const exportarCronogramaTareasPdf = () => {
+    const ventana = window.open('', '_blank', 'width=1280,height=850');
+    if (!ventana) return;
+
+    const encabezadosMeses = rangoCronograma.columnas
+      .map(
+        (c) =>
+          `<th style="border:1px solid #d1d5db;padding:5px 3px;font-size:10px;text-align:center;background:#f3f4f6;color:#000000;">${c.label}</th>`
+      )
+      .join('');
+
+    const filasHtml = tareasOrdenadasCronograma
+      .map((t) => {
+        const pct = calcularAvanceTarea(t);
+        const iniPlan = t.fecha_inicio ? String(t.fecha_inicio).split('T')[0] : '';
+        const finPlan = t.fecha_vencimiento ? String(t.fecha_vencimiento).split('T')[0] : '';
+        const rangoReal = obtenerRangoRealTarea(t);
+
+        const posPlan = calcularPosicionBarra(iniPlan || finPlan, finPlan || iniPlan);
+        const posReal = rangoReal ? calcularPosicionBarra(rangoReal.ini, rangoReal.fin) : null;
+
+        const textoPlan =
+          iniPlan || finPlan
+            ? `${formatearFechaMini(iniPlan || finPlan)} → ${formatearFechaMini(finPlan || iniPlan)}`
+            : '';
+        const textoReal = rangoReal
+          ? `${formatearFechaMini(rangoReal.ini)} → ${rangoReal.etiquetaFin}`
+          : '';
+
+        const renderBarraPdf = (
+          pos: ReturnType<typeof calcularPosicionBarra>,
+          texto: string,
+          topOrBottom: 'top:5px' | 'bottom:5px',
+          bg: string
+        ) => {
+          if (!pos) return '';
+          if (pos.cabeAdentro) {
+            return `<div style="position:absolute;${topOrBottom};left:${pos.left};width:${pos.width};height:14px;background:${bg};border-radius:3px;font-size:8px;color:#000000;font-weight:800;padding:0 4px;line-height:14px;white-space:nowrap;">${texto}</div>`;
+          }
+          const estiloTexto = pos.ponerALaIzquierda
+            ? `right:${100 - pos.leftPct + 0.8}%;`
+            : `left:${pos.leftPct + pos.finalWidthPct + 0.8}%;`;
+          return `
+            <div style="position:absolute;${topOrBottom};left:${pos.left};width:${pos.width};height:14px;background:${bg};border-radius:3px;"></div>
+            <div style="position:absolute;${topOrBottom};${estiloTexto}height:14px;line-height:14px;font-size:8px;color:#000000;font-weight:800;white-space:nowrap;">${texto}</div>
+          `;
+        };
+
+        return `
+          <tr>
+            <td style="border:1px solid #d1d5db;padding:7px 8px;font-size:11px;font-weight:700;color:#000000;">
+              ${t.titulo}<br/>
+              <span style="font-size:9px;color:#4b5563;font-weight:400;">${
+                t.proyecto_codigo ? `${t.proyecto_codigo} · ${t.proyecto_nombre || ''}` : 'General'
+              }</span>
+            </td>
+            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:800;text-align:center;color:#000000;">
+              ${pct}%
+            </td>
+            <td style="border:1px solid #d1d5db;padding:7px;font-size:10px;font-weight:700;text-align:center;color:#000000;">
+              ${t.responsable || '—'}
+            </td>
+            <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:6px;position:relative;height:44px;background:#fafafa;">
+              ${renderBarraPdf(posPlan, textoPlan, 'top:5px', '#d1d5db')}
+              ${renderBarraPdf(posReal, textoReal, 'bottom:5px', '#84cc16')}
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    ventana.document.write(`
+      <html>
+        <head>
+          <title>Cronograma de Tareas · MB Arquitectura SA</title>
+          <style>
+            @page { size: landscape; margin: 12mm; }
+            body { font-family: Arial, sans-serif; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+          </style>
+        </head>
+        <body>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;">
+            <div>
+              <h2 style="margin:0;font-size:18px;color:#000;">Cronograma de Tareas · Planificado vs. Ejecución Real</h2>
+              <p style="margin:2px 0 0;font-size:11px;color:#111827;">MB Arquitectura SA · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
+            </div>
+            <div style="font-size:11px;color:#000;font-weight:700;">
+              <span style="display:inline-block;width:12px;height:10px;background:#d1d5db;border:1px solid #9ca3af;margin-right:4px;"></span> Planificado &nbsp;&nbsp;
+              <span style="display:inline-block;width:12px;height:10px;background:#84cc16;margin-right:4px;"></span> Ejecución Real
+            </div>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:left;background:#f3f4f6;color:#000;width:210px;">TAREA / OBRA</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:65px;">% AVANCE</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:110px;">RESPONSABLE</th>
+                ${encabezadosMeses}
+              </tr>
+            </thead>
+            <tbody>
+              ${filasHtml}
+            </tbody>
+          </table>
+          <script>
+            window.onload = function() { window.print(); };
+          </script>
+        </body>
+      </html>
+    `);
+    ventana.document.close();
+  };
 
   return (
     <div className={compacto ? 'text-white font-sans' : 'min-h-screen bg-[#121212] text-white p-8 font-sans'}>
@@ -873,155 +1189,351 @@ export default function TareasClient({
         </div>
       )}
 
-      {/* VISTA 3: CRONOGRAMA */}
+      {/* ===================================================================== */}
+      {/* VISTA 3: CRONOGRAMA COMPARATIVO (IDÉNTICO AL DE PROYECTOS)            */}
+      {/* ===================================================================== */}
       {vista === 'cronograma' && (
-        <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl overflow-hidden shadow-xl">
-          <div className="px-5 py-4 border-b border-gray-800 flex flex-wrap justify-between items-center gap-3">
-            <div className="inline-flex items-center gap-2 bg-[#121212] border border-gray-800 px-3.5 py-2 rounded-xl text-xs font-bold text-white">
-              <RefreshCw className="w-3.5 h-3.5 text-[#EAB308]" /> Cronograma
+        <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
+          <div className="flex flex-wrap justify-between items-center gap-4 mb-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-white">
+                Cronograma de Tareas · Planificado vs. Real
+              </h2>
+              <p className="text-xs text-gray-400 mt-0.5">
+                Ordenado cronológicamente por fecha de inicio · Editá las fechas directo en cada fila
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                href="/agenda"
-                className="bg-[#121212] hover:bg-gray-800 border border-gray-800 text-gray-200 px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2"
-              >
-                <Calendar className="w-3.5 h-3.5 text-[#EAB308]" /> Gestionar en el Calendario
-              </Link>
-
-              <div className="bg-[#121212] border border-gray-800 rounded-xl p-1 inline-flex items-center">
-                {(['Semana', 'Mes', 'Trimestre', 'Semestre', 'Año'] as const).map((esc) => (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="bg-[#181818] border border-white/10 rounded-xl p-1 inline-flex items-center gap-0.5">
+                {[
+                  { id: 'semana', label: '1 Semana' },
+                  { id: 'mes', label: '1 Mes' },
+                  { id: 'trimestre', label: 'Trimestre' },
+                  { id: 'anio', label: '1 Año' },
+                  { id: 'todo', label: 'Todas las Tareas' },
+                ].map((z) => (
                   <button
-                    key={esc}
+                    key={z.id}
                     type="button"
-                    onClick={() => setEscalaCrono(esc)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                      escalaCrono === esc
-                        ? 'bg-[#EAB308] text-black'
-                        : 'text-gray-400 hover:text-white'
+                    onClick={() => {
+                      setZoomCrono(z.id as any);
+                      setOffsetCrono(0);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition-colors ${
+                      zoomCrono === z.id
+                        ? 'bg-[#D4EE36] text-black'
+                        : 'text-gray-300 hover:text-white'
                     }`}
                   >
-                    {esc}
+                    {z.label}
                   </button>
                 ))}
               </div>
 
-              <div className="inline-flex items-center gap-1 bg-[#121212] border border-gray-800 rounded-xl px-2 py-1 text-xs">
+              <div className="bg-[#181818] border border-white/10 rounded-xl px-2 py-1 inline-flex items-center gap-1.5 text-[11px] font-extrabold">
                 <button
                   type="button"
-                  onClick={() => setOffsetMeses((o) => o - 1)}
-                  className="p-1 hover:text-white text-gray-400 cursor-pointer"
+                  onClick={() => setOffsetCrono((v) => v - 1)}
+                  className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
+                  title="Anterior"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOffsetMeses(0)}
-                  className="px-2 font-bold text-gray-200 hover:text-white cursor-pointer"
+                  onClick={() => setOffsetCrono(0)}
+                  className="px-1.5 text-gray-200 hover:text-[#D4EE36] cursor-pointer"
                 >
                   Hoy
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOffsetMeses((o) => o + 1)}
-                  className="p-1 hover:text-white text-gray-400 cursor-pointer"
+                  onClick={() => setOffsetCrono((v) => v + 1)}
+                  className="p-0.5 text-gray-400 hover:text-white cursor-pointer"
+                  title="Siguiente"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
+
+              <div className="flex items-center gap-3 text-[11px] font-bold">
+                <span className="inline-flex items-center gap-1.5 text-gray-300">
+                  <span
+                    className="w-3.5 h-2.5 rounded-sm inline-block opacity-45 border border-dashed"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      borderColor: 'var(--accent)',
+                    }}
+                  />
+                  Planificado
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-gray-300">
+                  <span
+                    className="w-3.5 h-2.5 rounded-sm inline-block"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  />
+                  Real
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={exportarCronogramaTareasPdf}
+                className="bg-[#D4EE36] hover:bg-[#c3de28] text-black px-3.5 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
+              >
+                <Download className="w-3.5 h-3.5" /> Exportar PDF
+              </button>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <div className="min-w-[900px] relative">
-              <div
-                className="grid border-b border-gray-800 bg-[#161616]"
-                style={{ gridTemplateColumns: `repeat(${datosCronograma.meses.length}, minmax(0, 1fr))` }}
-              >
-                {datosCronograma.meses.map((m, i) => (
-                  <div key={i} className="px-3 py-2 text-xs font-bold text-gray-300 capitalize border-r border-gray-800/60">
-                    {m.label}
-                  </div>
-                ))}
-              </div>
-
-              <div
-                className="grid border-b border-gray-800 bg-[#121212]"
-                style={{ gridTemplateColumns: `repeat(${datosCronograma.meses.length}, minmax(0, 1fr))` }}
-              >
-                {datosCronograma.meses.map((m, i) => (
-                  <div key={i} className="flex justify-between px-3 py-2 text-[11px] text-gray-500 border-r border-gray-800/60">
-                    {m.dias.map((d) => (
-                      <span key={d}>{d}</span>
-                    ))}
-                  </div>
-                ))}
-              </div>
-
-              <div className="relative min-h-[280px] p-4 space-y-3 bg-[#141414]">
-                <div
-                  className="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-10 pointer-events-none"
-                  style={{ left: `${datosCronograma.pctHoy}%` }}
-                >
-                  <div className="w-6 h-6 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center -ml-[11px] -mt-3 shadow">
-                    {datosCronograma.diaHoy}
-                  </div>
-                </div>
-
-                {tareasFiltradas.map((t) => {
-                  const pos = datosCronograma.calcularPosicion(t.fecha_inicio, t.fecha_vencimiento);
-                  const atrasada = esAtrasada(t);
-                  const est = normalizarEstado(t.estado);
-
-                  return (
-                    <div key={t.id} className="relative h-11 flex items-center">
-                      <div
-                        onClick={() => {
-                          setTareaEditando(t);
-                          setModalAbierto(true);
-                        }}
-                        style={{ left: `${pos.left}%` }}
-                        className="absolute flex items-center gap-2.5 cursor-pointer group z-20"
-                      >
-                        <div className="bg-[#1F1F1F] group-hover:bg-[#262626] border border-gray-700 rounded-xl px-3.5 py-2 flex items-center gap-2 shadow-lg">
-                          <Folder className="w-3.5 h-3.5 text-gray-400" />
-                          <span className="text-xs font-bold text-white whitespace-nowrap">
-                            {t.titulo}
-                          </span>
+          <div className="overflow-x-auto border border-white/10 rounded-xl">
+            <table className="w-full text-left border-collapse min-w-[1380px]">
+              <thead>
+                <tr className="bg-[#181818] border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-gray-300">
+                  <th className="py-3 px-3 w-52">TAREA / OBRA</th>
+                  <th className="py-3 px-2 w-28">INICIO PLAN</th>
+                  <th className="py-3 px-2 w-28">FIN PLAN</th>
+                  <th className="py-3 px-2 w-28">INICIO REAL</th>
+                  <th className="py-3 px-2 w-28">FIN REAL</th>
+                  <th className="py-3 px-2 w-20 text-center">% AVANCE</th>
+                  <th className="py-3 px-2 w-28 text-center">RESPONSABLE</th>
+                  <th className="py-2 px-2">
+                    <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
+                      {rangoCronograma.columnas.map((m) => (
+                        <div
+                          key={m.key}
+                          className="px-1 py-1 border-r border-white/10 text-[10px] font-bold text-gray-400 truncate"
+                        >
+                          {m.label}
                         </div>
-
-                        <span className="text-[11px] text-gray-400 font-semibold whitespace-nowrap">
-                          {est === 'Finalizado' ? '100 %' : est === 'En Curso' ? '50 %' : '0 %'}
-                        </span>
-
-                        <span className="px-2.5 py-1 rounded-full bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] text-[10px] font-bold whitespace-nowrap">
-                          ● {est}
-                        </span>
-
-                        {atrasada && (
-                          <span className="text-[11px] font-bold text-rose-400 whitespace-nowrap">
-                            ● Atrasada · Fecha vencida
-                          </span>
-                        )}
-                      </div>
+                      ))}
                     </div>
-                  );
-                })}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/10 text-xs">
+                {tareasOrdenadasCronograma.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 text-center text-gray-400">
+                      No hay tareas para mostrar en el cronograma.
+                    </td>
+                  </tr>
+                ) : (
+                  tareasOrdenadasCronograma.map((t) => {
+                    const pctAvance = calcularAvanceTarea(t);
+                    const iniPlan = t.fecha_inicio ? String(t.fecha_inicio).split('T')[0] : '';
+                    const finPlan = t.fecha_vencimiento
+                      ? String(t.fecha_vencimiento).split('T')[0]
+                      : '';
+                    const iniReal = t.fecha_inicio_real
+                      ? String(t.fecha_inicio_real).split('T')[0]
+                      : '';
+                    const finReal = t.fecha_fin_real ? String(t.fecha_fin_real).split('T')[0] : '';
 
-                <div className="pt-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTareaEditando(null);
-                      setModalAbierto(true);
-                    }}
-                    className="text-xs font-bold text-gray-400 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> + Nuevo ítem
-                  </button>
-                </div>
-              </div>
-            </div>
+                    const rangoReal = obtenerRangoRealTarea(t);
+
+                    const barraPlan = calcularPosicionBarra(iniPlan || finPlan, finPlan || iniPlan);
+                    const barraReal = rangoReal
+                      ? calcularPosicionBarra(rangoReal.ini, rangoReal.fin)
+                      : null;
+
+                    const etiquetaPlan =
+                      iniPlan || finPlan
+                        ? `${formatearFechaMini(iniPlan || finPlan)} → ${formatearFechaMini(
+                            finPlan || iniPlan
+                          )}`
+                        : '';
+                    const etiquetaReal = rangoReal
+                      ? `${formatearFechaMini(rangoReal.ini)} → ${rangoReal.etiquetaFin}`
+                      : '';
+
+                    return (
+                      <tr key={t.id} className="hover:bg-white/5">
+                        <td className="py-2.5 px-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTareaEditando(t);
+                              setModalAbierto(true);
+                            }}
+                            className="text-left font-extrabold text-white hover:underline block truncate max-w-[195px] cursor-pointer"
+                            title={t.titulo}
+                          >
+                            {t.titulo}
+                          </button>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {t.proyecto_codigo ? (
+                              <Link
+                                href={`/proyectos/${t.proyecto_codigo}`}
+                                className="text-[10px] font-bold text-[#EAB308] hover:underline truncate max-w-[180px]"
+                              >
+                                {t.proyecto_codigo}
+                                {t.proyecto_nombre ? ` · ${t.proyecto_nombre}` : ''}
+                              </Link>
+                            ) : (
+                              <span className="text-[10px] text-gray-400">General</span>
+                            )}
+                          </div>
+                        </td>
+
+                        <td className="py-2 px-1">
+                          <input
+                            type="date"
+                            value={iniPlan}
+                            onChange={(e) =>
+                              actualizarFechaCronogramaTarea(t, 'fecha_inicio', e.target.value)
+                            }
+                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-1.5 py-1 text-[11px] text-white [color-scheme:dark]"
+                          />
+                        </td>
+
+                        <td className="py-2 px-1">
+                          <input
+                            type="date"
+                            value={finPlan}
+                            onChange={(e) =>
+                              actualizarFechaCronogramaTarea(t, 'fecha_vencimiento', e.target.value)
+                            }
+                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-1.5 py-1 text-[11px] text-white [color-scheme:dark]"
+                          />
+                        </td>
+
+                        <td className="py-2 px-1">
+                          <input
+                            type="date"
+                            value={iniReal}
+                            onChange={(e) =>
+                              actualizarFechaCronogramaTarea(t, 'fecha_inicio_real', e.target.value)
+                            }
+                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-1.5 py-1 text-[11px] text-white [color-scheme:dark]"
+                          />
+                        </td>
+
+                        <td className="py-2 px-1">
+                          <input
+                            type="date"
+                            value={finReal}
+                            onChange={(e) =>
+                              actualizarFechaCronogramaTarea(t, 'fecha_fin_real', e.target.value)
+                            }
+                            className="w-full bg-[#181818] border border-white/10 rounded-lg px-1.5 py-1 text-[11px] text-white [color-scheme:dark]"
+                          />
+                        </td>
+
+                        <td className="py-2 px-2 text-center font-extrabold text-xs">
+                          <span
+                            className={
+                              pctAvance === 100
+                                ? 'text-emerald-400'
+                                : pctAvance > 0
+                                ? 'text-[#D4EE36]'
+                                : 'text-gray-400'
+                            }
+                          >
+                            {pctAvance}%
+                          </span>
+                        </td>
+
+                        <td className="py-2 px-1.5 text-center">
+                          <span className="inline-block max-w-[104px] truncate bg-[#181818] border border-white/15 rounded-lg px-2 py-1 text-[11px] font-bold text-gray-200">
+                            {t.responsable || 'Sin asignar'}
+                          </span>
+                        </td>
+
+                        <td className="py-2 px-2">
+                          <div className="relative h-12 bg-[#181818] rounded-lg border border-white/10 overflow-hidden">
+                            <div className="absolute inset-0 grid grid-flow-col auto-cols-fr pointer-events-none">
+                              {rangoCronograma.columnas.map((m) => (
+                                <div key={m.key} className="border-r border-white/10 h-full" />
+                              ))}
+                            </div>
+
+                            {/* BARRA PLANIFICADO + FECHA SIEMPRE LEGIBLE */}
+                            {barraPlan && (
+                              <>
+                                <div
+                                  title={`Planificado: ${formatearFechaCorta(
+                                    iniPlan || finPlan
+                                  )} → ${formatearFechaCorta(finPlan || iniPlan)}`}
+                                  style={{
+                                    left: barraPlan.left,
+                                    width: barraPlan.width,
+                                    backgroundColor: 'var(--accent)',
+                                  }}
+                                  className="absolute top-1.5 h-4 rounded-sm opacity-45 flex items-center px-1.5 overflow-hidden"
+                                >
+                                  {barraPlan.cabeAdentro && (
+                                    <span className="text-[9px] font-extrabold text-black whitespace-nowrap">
+                                      {etiquetaPlan}
+                                    </span>
+                                  )}
+                                </div>
+                                {!barraPlan.cabeAdentro && (
+                                  <span
+                                    style={
+                                      barraPlan.ponerALaIzquierda
+                                        ? { right: `${100 - barraPlan.leftPct + 0.8}%` }
+                                        : {
+                                            left: `${
+                                              barraPlan.leftPct + barraPlan.finalWidthPct + 0.8
+                                            }%`,
+                                          }
+                                    }
+                                    className="absolute top-1.5 h-4 flex items-center text-[9px] font-bold text-gray-200 whitespace-nowrap pointer-events-none"
+                                  >
+                                    {etiquetaPlan}
+                                  </span>
+                                )}
+                              </>
+                            )}
+
+                            {/* BARRA REAL (SOLO SI LA TAREA YA COMENZÓ AL DÍA DE HOY) */}
+                            {barraReal && rangoReal && (
+                              <>
+                                <div
+                                  title={`Real: ${formatearFechaCorta(
+                                    rangoReal.ini
+                                  )} → ${formatearFechaCorta(finReal || 'En curso')}`}
+                                  style={{
+                                    left: barraReal.left,
+                                    width: barraReal.width,
+                                    backgroundColor: 'var(--accent)',
+                                  }}
+                                  className="absolute bottom-1.5 h-4 rounded-sm shadow flex items-center px-1.5 overflow-hidden"
+                                >
+                                  {barraReal.cabeAdentro && (
+                                    <span className="text-[9px] font-black text-black whitespace-nowrap">
+                                      {etiquetaReal}
+                                    </span>
+                                  )}
+                                </div>
+                                {!barraReal.cabeAdentro && (
+                                  <span
+                                    style={
+                                      barraReal.ponerALaIzquierda
+                                        ? { right: `${100 - barraReal.leftPct + 0.8}%` }
+                                        : {
+                                            left: `${
+                                              barraReal.leftPct + barraReal.finalWidthPct + 0.8
+                                            }%`,
+                                          }
+                                    }
+                                    className="absolute bottom-1.5 h-4 flex items-center text-[9px] font-extrabold text-[#D4EE36] whitespace-nowrap pointer-events-none"
+                                  >
+                                    {etiquetaReal}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
