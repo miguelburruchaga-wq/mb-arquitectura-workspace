@@ -22,6 +22,10 @@ import {
   CheckCircle2,
   Tag,
   Trash2,
+  Users,
+  GripVertical,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 
 const COLUMNAS_KANBAN = [
@@ -60,9 +64,37 @@ export default function TareasClient({
 }) {
   const router = useRouter();
   const [tareas, setTareas] = useState<any[]>(tareasIniciales);
+  const [personalPorTarea, setPersonalPorTarea] = useState<Record<string, number>>({});
+  const [ordenManualCrono, setOrdenManualCrono] = useState<Record<string, number>>({});
+  const [tareaArrastradaId, setTareaArrastradaId] = useState<string | null>(null);
+  const [tareaDestinoId, setTareaDestinoId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('mb_personal_tareas');
+      if (saved) {
+        setPersonalPorTarea(JSON.parse(saved));
+      }
+      const savedOrden = localStorage.getItem('mb_orden_crono_tareas');
+      if (savedOrden) {
+        setOrdenManualCrono(JSON.parse(savedOrden));
+      }
+    } catch {
+      // Silencioso
+    }
+  }, []);
 
   useEffect(() => {
     setTareas(tareasIniciales);
+    setPersonalPorTarea((prev) => {
+      const merged = { ...prev };
+      for (const t of tareasIniciales) {
+        if (typeof t.cantidad_personal === 'number' && t.cantidad_personal > 0) {
+          merged[String(t.id)] = t.cantidad_personal;
+        }
+      }
+      return merged;
+    });
   }, [tareasIniciales]);
 
   const [vista, setVista] = useState<'lista' | 'kanban' | 'cronograma'>('lista');
@@ -201,6 +233,26 @@ export default function TareasClient({
     router.refresh();
   };
 
+  const actualizarPersonalTarea = async (tareaId: string | number, cantidad: number) => {
+    const val = Math.max(0, Math.floor(cantidad || 0));
+    const key = String(tareaId);
+
+    setPersonalPorTarea((prev) => {
+      const updated = { ...prev, [key]: val };
+      try {
+        localStorage.setItem('mb_personal_tareas', JSON.stringify(updated));
+      } catch {
+        // Silencioso
+      }
+      return updated;
+    });
+
+    await supabase
+      .from('tareas')
+      .update({ cantidad_personal: val })
+      .eq('id', tareaId);
+  };
+
   const moverTareaKanban = async (t: any, direccion: -1 | 1) => {
     const actual = normalizarEstado(t.estado);
     const idx = COLUMNAS_KANBAN.findIndex((c) => c.id === actual);
@@ -322,21 +374,63 @@ export default function TareasClient({
       const fA = String(a.fecha_inicio || a.fecha_inicio_real || a.fecha_vencimiento || '9999-12-31');
       const fB = String(b.fecha_inicio || b.fecha_inicio_real || b.fecha_vencimiento || '9999-12-31');
       if (fA !== fB) return fA.localeCompare(fB);
-      return String(a.titulo || '').localeCompare(String(b.titulo || ''));
+
+      const ordA = ordenManualCrono[String(a.id)];
+      const ordB = ordenManualCrono[String(b.id)];
+      if (ordA !== undefined && ordB !== undefined && ordA !== ordB) {
+        return ordA - ordB;
+      }
+      if (ordA !== undefined && ordB === undefined) return -1;
+      if (ordA === undefined && ordB !== undefined) return 1;
+
+      return Number(a.id || 0) - Number(b.id || 0);
     });
-  }, [tareasFiltradas]);
+  }, [tareasFiltradas, ordenManualCrono]);
+
+  const persistirNuevoOrdenCronograma = (listaNueva: any[]) => {
+    const mapaActualizado: Record<string, number> = { ...ordenManualCrono };
+    listaNueva.forEach((item, index) => {
+      mapaActualizado[String(item.id)] = index;
+    });
+    setOrdenManualCrono(mapaActualizado);
+    try {
+      localStorage.setItem('mb_orden_crono_tareas', JSON.stringify(mapaActualizado));
+    } catch {
+      // Silencioso
+    }
+  };
+
+  const moverPosicionCronograma = (indiceActual: number, direccion: -1 | 1) => {
+    const nuevoIndice = indiceActual + direccion;
+    if (nuevoIndice < 0 || nuevoIndice >= tareasOrdenadasCronograma.length) return;
+    const copia = [...tareasOrdenadasCronograma];
+    const [movida] = copia.splice(indiceActual, 1);
+    copia.splice(nuevoIndice, 0, movida);
+    persistirNuevoOrdenCronograma(copia);
+  };
+
+  const soltarTareaEnCronograma = (idOrigen: string, idDestino: string) => {
+    if (!idOrigen || !idDestino || idOrigen === idDestino) return;
+    const idxOrigen = tareasOrdenadasCronograma.findIndex((t) => String(t.id) === idOrigen);
+    const idxDestino = tareasOrdenadasCronograma.findIndex((t) => String(t.id) === idDestino);
+    if (idxOrigen === -1 || idxDestino === -1) return;
+    const copia = [...tareasOrdenadasCronograma];
+    const [movida] = copia.splice(idxOrigen, 1);
+    copia.splice(idxDestino, 0, movida);
+    persistirNuevoOrdenCronograma(copia);
+  };
 
   const totalPaginas = Math.max(1, Math.ceil(tareasFiltradas.length / filasPorPagina));
   const inicio = (pagina - 1) * filasPorPagina;
   const tareasPaginadas = tareasFiltradas.slice(inicio, inicio + filasPorPagina);
 
   const exportarCsv = () => {
-    const encabezados = ['Titulo', 'Rubro', 'Proyecto', 'Responsable', 'Inicio', 'Vence', 'Prioridad', 'Estado'];
+    const encabezados = ['Titulo', 'Rubro', 'Proyecto', 'Personal', 'Inicio', 'Vence', 'Prioridad', 'Estado'];
     const filas = tareasFiltradas.map((t) => [
       `"${String(t.titulo || '').replace(/"/g, '""')}"`,
       `"${String(t.rubro || '').replace(/"/g, '""')}"`,
       `"${t.proyecto_codigo ? `${t.proyecto_codigo} · ${t.proyecto_nombre}` : 'General'}"`,
-      `"${String(t.responsable || 'Sin asignar').replace(/"/g, '""')}"`,
+      Number(personalPorTarea[String(t.id)] || 0),
       t.fecha_inicio || '',
       t.fecha_vencimiento || '',
       t.prioridad || 'Media',
@@ -352,16 +446,29 @@ export default function TareasClient({
     URL.revokeObjectURL(url);
   };
 
-  // =========================================================================
-  // LÓGICA DE RANGO Y BARRAS DOBLES DEL CRONOGRAMA (IDÉNTICA A PROYECTOS)
-  // =========================================================================
   const rangoCronograma = useMemo(() => {
     const hoy = new Date();
     const columnas: { key: string; label: string; startMs: number; endMs: number }[] = [];
 
+    const fechasTareas: number[] = [];
+    tareasOrdenadasCronograma.forEach((t) => {
+      [t.fecha_inicio, t.fecha_vencimiento, t.fecha_inicio_real, t.fecha_fin_real].forEach(
+        (f) => {
+          if (f) {
+            const iso = String(f).split('T')[0];
+            const ms = new Date(iso + 'T00:00:00').getTime();
+            if (!Number.isNaN(ms)) fechasTareas.push(ms);
+          }
+        }
+      );
+    });
+
+    const fechaAnclaMs = fechasTareas.length > 0 ? Math.min(...fechasTareas) : Date.now();
+    const fechaAncla = new Date(fechaAnclaMs);
+
     if (zoomCrono === 'semana') {
-      const lunes = new Date(hoy);
-      lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7) + offsetCrono * 7);
+      const lunes = new Date(fechaAncla);
+      lunes.setDate(fechaAncla.getDate() - ((fechaAncla.getDay() + 6) % 7) + offsetCrono * 7);
       for (let i = 0; i < 7; i++) {
         const d = new Date(lunes);
         d.setDate(lunes.getDate() + i);
@@ -380,7 +487,7 @@ export default function TareasClient({
         });
       }
     } else if (zoomCrono === 'mes') {
-      const baseMes = new Date(hoy.getFullYear(), hoy.getMonth() + offsetCrono, 1);
+      const baseMes = new Date(fechaAncla.getFullYear(), fechaAncla.getMonth() + offsetCrono, 1);
       const diasEnMes = new Date(baseMes.getFullYear(), baseMes.getMonth() + 1, 0).getDate();
       for (let dia = 1; dia <= diasEnMes; dia += 3) {
         const finDia = Math.min(diasEnMes, dia + 2);
@@ -398,7 +505,11 @@ export default function TareasClient({
       }
     } else if (zoomCrono === 'trimestre' || zoomCrono === 'anio') {
       const cantMeses = zoomCrono === 'trimestre' ? 3 : 12;
-      const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth() + offsetCrono * cantMeses, 1);
+      const inicioMes = new Date(
+        fechaAncla.getFullYear(),
+        fechaAncla.getMonth() + offsetCrono * cantMeses,
+        1
+      );
       for (let i = 0; i < cantMeses; i++) {
         const d = new Date(inicioMes.getFullYear(), inicioMes.getMonth() + i, 1);
         const s = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0).getTime();
@@ -412,27 +523,16 @@ export default function TareasClient({
         });
       }
     } else {
-      const fechas: number[] = [Date.now()];
-      tareasOrdenadasCronograma.forEach((t) => {
-        [t.fecha_inicio, t.fecha_vencimiento, t.fecha_inicio_real, t.fecha_fin_real].forEach(
-          (f) => {
-            if (f) {
-              const iso = String(f).split('T')[0];
-              const ms = new Date(iso + 'T00:00:00').getTime();
-              if (!Number.isNaN(ms)) fechas.push(ms);
-            }
-          }
-        );
-      });
-      const minT = Math.min(...fechas);
-      const maxT = Math.max(...fechas);
+      const minT = fechasTareas.length > 0 ? Math.min(...fechasTareas) : hoy.getTime();
+      const maxT = fechasTareas.length > 0 ? Math.max(...fechasTareas) : hoy.getTime();
+
       const inicio = new Date(minT);
       inicio.setDate(1);
-      inicio.setMonth(inicio.getMonth() - 1 + offsetCrono);
+      inicio.setMonth(inicio.getMonth() + offsetCrono);
 
       const fin = new Date(maxT);
       fin.setDate(1);
-      fin.setMonth(fin.getMonth() + 2 + offsetCrono);
+      fin.setMonth(fin.getMonth() + offsetCrono);
 
       const cursor = new Date(inicio);
       while (cursor <= fin && columnas.length < 36) {
@@ -452,10 +552,70 @@ export default function TareasClient({
     }
 
     const totalStart = columnas[0]?.startMs || Date.now();
-    const totalEnd = columnas[columnas.length - 1]?.endMs || Date.now() + 86400000 * 180;
+    const totalEnd = columnas[columnas.length - 1]?.endMs || Date.now() + 86400000 * 30;
 
-    return { columnas, totalStart, totalEnd };
+    const semanas: { key: string; label: string; startMs: number; endMs: number }[] = [];
+    const cursorSem = new Date(totalStart);
+    cursorSem.setHours(0, 0, 0, 0);
+    const diaSem = (cursorSem.getDay() + 6) % 7;
+    cursorSem.setDate(cursorSem.getDate() - diaSem);
+
+    let idxSem = 1;
+    while (cursorSem.getTime() <= totalEnd && idxSem <= 160) {
+      const sMs = cursorSem.getTime();
+      const finSem = new Date(cursorSem);
+      finSem.setDate(finSem.getDate() + 6);
+      finSem.setHours(23, 59, 59, 999);
+      const eMs = finSem.getTime();
+
+      if (eMs >= totalStart && sMs <= totalEnd) {
+        const d1 = String(cursorSem.getDate()).padStart(2, '0');
+        const m1 = String(cursorSem.getMonth() + 1).padStart(2, '0');
+        semanas.push({
+          key: `sem-${idxSem}-${sMs}`,
+          label: `S${idxSem} (${d1}/${m1})`,
+          startMs: sMs,
+          endMs: eMs,
+        });
+      }
+      cursorSem.setDate(cursorSem.getDate() + 7);
+      idxSem++;
+    }
+
+    return { columnas, semanas, totalStart, totalEnd };
   }, [tareasOrdenadasCronograma, zoomCrono, offsetCrono]);
+
+  const sumatoriaPersonalPorSemana = useMemo(() => {
+    return rangoCronograma.semanas.map((sem) => {
+      let total = 0;
+      for (const t of tareasOrdenadasCronograma) {
+        const cant = Number(personalPorTarea[String(t.id)] || 0);
+        if (cant <= 0) continue;
+
+        const iniStr = String(t.fecha_inicio_real || t.fecha_inicio || '').split('T')[0];
+        const finStr = String(
+          t.fecha_fin_real || t.fecha_vencimiento || iniStr
+        ).split('T')[0];
+
+        if (!iniStr) continue;
+
+        const s = new Date(iniStr + 'T00:00:00').getTime();
+        const e = new Date(finStr + 'T23:59:59').getTime();
+
+        if (!Number.isNaN(s) && !Number.isNaN(e) && s <= sem.endMs && e >= sem.startMs) {
+          total += cant;
+        }
+      }
+      return { ...sem, total };
+    });
+  }, [rangoCronograma.semanas, tareasOrdenadasCronograma, personalPorTarea]);
+
+  const totalPersonalGeneralTareas = useMemo(() => {
+    return tareasOrdenadasCronograma.reduce(
+      (acc, t) => acc + Number(personalPorTarea[String(t.id)] || 0),
+      0
+    );
+  }, [tareasOrdenadasCronograma, personalPorTarea]);
 
   const calcularPosicionBarra = (ini?: string | null, fin?: string | null) => {
     if (!ini) return null;
@@ -503,6 +663,7 @@ export default function TareasClient({
     const filasHtml = tareasOrdenadasCronograma
       .map((t) => {
         const pct = calcularAvanceTarea(t);
+        const pers = Number(personalPorTarea[String(t.id)] || 0);
         const iniPlan = t.fecha_inicio ? String(t.fecha_inicio).split('T')[0] : '';
         const finPlan = t.fecha_vencimiento ? String(t.fecha_vencimiento).split('T')[0] : '';
         const rangoReal = obtenerRangoRealTarea(t);
@@ -548,8 +709,8 @@ export default function TareasClient({
             <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:800;text-align:center;color:#000000;">
               ${pct}%
             </td>
-            <td style="border:1px solid #d1d5db;padding:7px;font-size:10px;font-weight:700;text-align:center;color:#000000;">
-              ${t.responsable || '—'}
+            <td style="border:1px solid #d1d5db;padding:7px;font-size:11px;font-weight:700;text-align:center;color:#000000;">
+              ${pers}
             </td>
             <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:6px;position:relative;height:44px;background:#fafafa;">
               ${renderBarraPdf(posPlan, textoPlan, 'top:5px', '#d1d5db')}
@@ -558,6 +719,16 @@ export default function TareasClient({
           </tr>
         `;
       })
+      .join('');
+
+    const celdasSemanalesPdf = sumatoriaPersonalPorSemana
+      .map(
+        (s) =>
+          `<div style="flex:1;border-right:1px solid #d1d5db;padding:3px 1px;text-align:center;font-size:8px;">
+            <div style="color:#000000;font-weight:700;">${s.label}</div>
+            <div style="font-weight:800;font-size:10px;color:#000000;">${s.total}</div>
+          </div>`
+      )
       .join('');
 
     ventana.document.write(`
@@ -574,7 +745,7 @@ export default function TareasClient({
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;">
             <div>
               <h2 style="margin:0;font-size:18px;color:#000;">Cronograma de Tareas · Planificado vs. Ejecución Real</h2>
-              <p style="margin:2px 0 0;font-size:11px;color:#111827;">MB Arquitectura SA · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
+              <p style="margin:2px 0 0;font-size:11px;color:#111827;">MB Arquitectura SA · Ordenado por fecha de inicio · Emitido el ${new Date().toLocaleDateString('es-AR')}</p>
             </div>
             <div style="font-size:11px;color:#000;font-weight:700;">
               <span style="display:inline-block;width:12px;height:10px;background:#d1d5db;border:1px solid #9ca3af;margin-right:4px;"></span> Planificado &nbsp;&nbsp;
@@ -586,13 +757,22 @@ export default function TareasClient({
               <tr>
                 <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:left;background:#f3f4f6;color:#000;width:210px;">TAREA / OBRA</th>
                 <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:65px;">% AVANCE</th>
-                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:110px;">RESPONSABLE</th>
+                <th style="border:1px solid #d1d5db;padding:6px;font-size:10px;text-align:center;background:#f3f4f6;color:#000;width:65px;">PERSONAL</th>
                 ${encabezadosMeses}
               </tr>
             </thead>
             <tbody>
               ${filasHtml}
             </tbody>
+            <tfoot>
+              <tr>
+                <td colspan="2" style="border:1px solid #d1d5db;padding:6px 8px;font-size:10px;font-weight:800;background:#fef9c3;color:#000000;">JORNALES / PERSONAL POR SEMANA</td>
+                <td style="border:1px solid #d1d5db;padding:6px;font-size:11px;font-weight:800;text-align:center;background:#fef9c3;color:#000000;">${totalPersonalGeneralTareas}</td>
+                <td colspan="${rangoCronograma.columnas.length}" style="border:1px solid #d1d5db;padding:0;background:#fef9c3;">
+                  <div style="display:flex;width:100%;">${celdasSemanalesPdf}</div>
+                </td>
+              </tr>
+            </tfoot>
           </table>
           <script>
             window.onload = function() { window.print(); };
@@ -794,6 +974,7 @@ export default function TareasClient({
               value={filtroProyecto}
               onChange={(e) => {
                 setFiltroProyecto(e.target.value);
+                setOffsetCrono(0);
                 setPagina(1);
               }}
               className="bg-[#121212] border border-gray-800 rounded-xl px-3.5 py-2.5 text-xs font-medium text-gray-200"
@@ -1190,7 +1371,7 @@ export default function TareasClient({
       )}
 
       {/* ===================================================================== */}
-      {/* VISTA 3: CRONOGRAMA COMPARATIVO (IDÉNTICO AL DE PROYECTOS)            */}
+      {/* VISTA 3: CRONOGRAMA COMPARATIVO (REORDENABLE EN HOVER / DRAG & DROP)  */}
       {/* ===================================================================== */}
       {vista === 'cronograma' && (
         <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 shadow-xl overflow-hidden">
@@ -1200,7 +1381,7 @@ export default function TareasClient({
                 Cronograma de Tareas · Planificado vs. Real
               </h2>
               <p className="text-xs text-gray-400 mt-0.5">
-                Ordenado cronológicamente por fecha de inicio · Editá las fechas directo en cada fila
+                Pasá el mouse sobre una tarea para subirla/bajarla o arrastrarla si comparten fechas · Jornales por semana
               </p>
             </div>
 
@@ -1245,7 +1426,7 @@ export default function TareasClient({
                   onClick={() => setOffsetCrono(0)}
                   className="px-1.5 text-gray-200 hover:text-[#D4EE36] cursor-pointer"
                 >
-                  Hoy
+                  Inicio
                 </button>
                 <button
                   type="button"
@@ -1288,16 +1469,16 @@ export default function TareasClient({
           </div>
 
           <div className="overflow-x-auto border border-white/10 rounded-xl">
-            <table className="w-full text-left border-collapse min-w-[1380px]">
+            <table className="w-full text-left border-collapse min-w-[1400px]">
               <thead>
                 <tr className="bg-[#181818] border-b border-white/10 text-[10px] font-extrabold uppercase tracking-wider text-gray-300">
-                  <th className="py-3 px-3 w-52">TAREA / OBRA</th>
+                  <th className="py-3 px-3 w-64">TAREA / OBRA</th>
                   <th className="py-3 px-2 w-28">INICIO PLAN</th>
                   <th className="py-3 px-2 w-28">FIN PLAN</th>
                   <th className="py-3 px-2 w-28">INICIO REAL</th>
                   <th className="py-3 px-2 w-28">FIN REAL</th>
                   <th className="py-3 px-2 w-20 text-center">% AVANCE</th>
-                  <th className="py-3 px-2 w-28 text-center">RESPONSABLE</th>
+                  <th className="py-3 px-2 w-20 text-center">PERSONAL</th>
                   <th className="py-2 px-2">
                     <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
                       {rangoCronograma.columnas.map((m) => (
@@ -1320,8 +1501,10 @@ export default function TareasClient({
                     </td>
                   </tr>
                 ) : (
-                  tareasOrdenadasCronograma.map((t) => {
+                  tareasOrdenadasCronograma.map((t, idx) => {
+                    const idStr = String(t.id);
                     const pctAvance = calcularAvanceTarea(t);
+                    const cantPersonal = Number(personalPorTarea[idStr] || 0);
                     const iniPlan = t.fecha_inicio ? String(t.fecha_inicio).split('T')[0] : '';
                     const finPlan = t.fecha_vencimiento
                       ? String(t.fecha_vencimiento).split('T')[0]
@@ -1348,32 +1531,98 @@ export default function TareasClient({
                       ? `${formatearFechaMini(rangoReal.ini)} → ${rangoReal.etiquetaFin}`
                       : '';
 
+                    const esDestinoDrag = tareaDestinoId === idStr && tareaArrastradaId !== idStr;
+
                     return (
-                      <tr key={t.id} className="hover:bg-white/5">
-                        <td className="py-2.5 px-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTareaEditando(t);
-                              setModalAbierto(true);
-                            }}
-                            className="text-left font-extrabold text-white hover:underline block truncate max-w-[195px] cursor-pointer"
-                            title={t.titulo}
-                          >
-                            {t.titulo}
-                          </button>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            {t.proyecto_codigo ? (
-                              <Link
-                                href={`/proyectos/${t.proyecto_codigo}`}
-                                className="text-[10px] font-bold text-[#EAB308] hover:underline truncate max-w-[180px]"
+                      <tr
+                        key={t.id}
+                        draggable
+                        onDragStart={() => setTareaArrastradaId(idStr)}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (tareaDestinoId !== idStr) setTareaDestinoId(idStr);
+                        }}
+                        onDragLeave={() => {
+                          if (tareaDestinoId === idStr) setTareaDestinoId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (tareaArrastradaId) {
+                            soltarTareaEnCronograma(tareaArrastradaId, idStr);
+                          }
+                          setTareaArrastradaId(null);
+                          setTareaDestinoId(null);
+                        }}
+                        onDragEnd={() => {
+                          setTareaArrastradaId(null);
+                          setTareaDestinoId(null);
+                        }}
+                        className={`group transition-colors ${
+                          esDestinoDrag
+                            ? 'bg-[#D4EE36]/15 border-t-2 border-[#D4EE36]'
+                            : tareaArrastradaId === idStr
+                            ? 'opacity-50 bg-white/5'
+                            : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <td className="py-2.5 px-2.5">
+                          <div className="flex items-center gap-1.5">
+                            {/* CONTROLES DE REORDENAMIENTO EN HOVER (ARRASTRE + FLECHAS SUBIR/BAJAR) */}
+                            <div className="flex items-center gap-0.5 opacity-30 group-hover:opacity-100 transition-opacity flex-shrink-0">
+                              <span
+                                title="Arrastrar para cambiar de lugar"
+                                className="cursor-grab active:cursor-grabbing text-gray-400 hover:text-[#D4EE36] p-0.5"
                               >
-                                {t.proyecto_codigo}
-                                {t.proyecto_nombre ? ` · ${t.proyecto_nombre}` : ''}
-                              </Link>
-                            ) : (
-                              <span className="text-[10px] text-gray-400">General</span>
-                            )}
+                                <GripVertical className="w-3.5 h-3.5" />
+                              </span>
+                              <div className="flex flex-col">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moverPosicionCronograma(idx, -1)}
+                                  title="Subir tarea"
+                                  className="text-gray-400 hover:text-[#D4EE36] disabled:opacity-20 cursor-pointer leading-none p-0.2"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === tareasOrdenadasCronograma.length - 1}
+                                  onClick={() => moverPosicionCronograma(idx, 1)}
+                                  title="Bajar tarea"
+                                  className="text-gray-400 hover:text-[#D4EE36] disabled:opacity-20 cursor-pointer leading-none p-0.2"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTareaEditando(t);
+                                  setModalAbierto(true);
+                                }}
+                                className="text-left font-extrabold text-white hover:underline block truncate max-w-[185px] cursor-pointer"
+                                title={t.titulo}
+                              >
+                                {t.titulo}
+                              </button>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                {t.proyecto_codigo ? (
+                                  <Link
+                                    href={`/proyectos/${t.proyecto_codigo}`}
+                                    className="text-[10px] font-bold text-[#EAB308] hover:underline truncate max-w-[175px]"
+                                  >
+                                    {t.proyecto_codigo}
+                                    {t.proyecto_nombre ? ` · ${t.proyecto_nombre}` : ''}
+                                  </Link>
+                                ) : (
+                                  <span className="text-[10px] text-gray-400">General</span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -1436,9 +1685,17 @@ export default function TareasClient({
                         </td>
 
                         <td className="py-2 px-1.5 text-center">
-                          <span className="inline-block max-w-[104px] truncate bg-[#181818] border border-white/15 rounded-lg px-2 py-1 text-[11px] font-bold text-gray-200">
-                            {t.responsable || 'Sin asignar'}
-                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={999}
+                            value={cantPersonal || ''}
+                            onChange={(e) =>
+                              actualizarPersonalTarea(t.id, Number(e.target.value))
+                            }
+                            placeholder="0"
+                            className="w-16 text-center bg-[#181818] border border-white/15 focus:border-[#D4EE36] rounded-lg px-1.5 py-1 text-xs font-extrabold text-white outline-none"
+                          />
                         </td>
 
                         <td className="py-2 px-2">
@@ -1449,7 +1706,6 @@ export default function TareasClient({
                               ))}
                             </div>
 
-                            {/* BARRA PLANIFICADO + FECHA SIEMPRE LEGIBLE */}
                             {barraPlan && (
                               <>
                                 <div
@@ -1488,7 +1744,6 @@ export default function TareasClient({
                               </>
                             )}
 
-                            {/* BARRA REAL (SOLO SI LA TAREA YA COMENZÓ AL DÍA DE HOY) */}
                             {barraReal && rangoReal && (
                               <>
                                 <div
@@ -1533,6 +1788,47 @@ export default function TareasClient({
                   })
                 )}
               </tbody>
+
+              {/* FILA FINAL: SUMATORIA DE JORNALES / PERSONAL POR SEMANA */}
+              {tareasOrdenadasCronograma.length > 0 && (
+                <tfoot>
+                  <tr className="bg-[#181818] border-t-2 border-[#D4EE36]/40 text-xs font-extrabold">
+                    <td colSpan={6} className="py-3 px-3 text-right text-gray-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#D4EE36]" />
+                        JORNALES / PERSONAL POR SEMANA:
+                      </span>
+                    </td>
+                    <td className="py-3 px-2 text-center text-[#D4EE36] text-sm">
+                      {totalPersonalGeneralTareas}
+                    </td>
+                    <td className="py-2 px-2">
+                      <div className="grid grid-flow-col auto-cols-fr text-center border-l border-white/10">
+                        {sumatoriaPersonalPorSemana.map((sem) => (
+                          <div
+                            key={sem.key}
+                            title={`Semana ${sem.label}: ${sem.total} personas asignadas`}
+                            className={`py-1 px-0.5 border-r border-white/10 flex flex-col items-center justify-center ${
+                              sem.total > 0 ? 'bg-[#D4EE36]/10' : ''
+                            }`}
+                          >
+                            <span className="text-[8px] font-semibold text-gray-400 leading-tight">
+                              {sem.label}
+                            </span>
+                            <span
+                              className={`text-[11px] font-black leading-tight mt-0.5 ${
+                                sem.total > 0 ? 'text-[#D4EE36]' : 'text-gray-500'
+                              }`}
+                            >
+                              {sem.total}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>
