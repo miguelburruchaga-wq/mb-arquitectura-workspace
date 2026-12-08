@@ -39,7 +39,6 @@ export function reproducirAlarmaPotente(
     const ctx = obtenerAudioContext();
     if (!ctx) return;
 
-    // Ganancia alta (hasta 1.0) para que se escuche fuerte incluso con ruido ambiente
     const ganancia = Math.min(1.0, Math.max(0.08, volumenPct / 100));
     const ahora = ctx.currentTime;
 
@@ -83,7 +82,6 @@ export function reproducirAlarmaPotente(
       dispararPulso(620, 0.48, 0.22, 'sawtooth', 1.0);
       dispararPulso(930, 0.72, 0.32, 'sawtooth', 1.0);
     } else {
-      // 'sirena' por defecto: 4 pulsos de alta visibilidad acústica
       dispararPulso(980, 0.0, 0.16, 'square', 0.9);
       dispararPulso(1380, 0.18, 0.16, 'square', 0.95);
       dispararPulso(980, 0.36, 0.16, 'square', 0.9);
@@ -126,6 +124,8 @@ export default function MonitorAlarmas() {
     tipo: 'consulta' | 'cotizacion';
     titulo: string;
     detalle: string;
+    solicitudId: string;
+    aclaracionId?: string;
   } | null>(null);
 
   const sonidoHabilitadoRef = useRef(true);
@@ -133,8 +133,10 @@ export default function MonitorAlarmas() {
   const tonoAlarmaRef = useRef<TipoTonoAlarma>('sirena');
   const alertaActivaRef = useRef<any | null>(null);
   const nuevaCompulsaAlertaRef = useRef<any | null>(null);
+  const alertaEmpresaB2BRef = useRef<any | null>(null);
   const intervaloSonidoRef = useRef<NodeJS.Timeout | null>(null);
   const intervaloAlarmaCompulsaRef = useRef<NodeJS.Timeout | null>(null);
+  const intervaloAlarmaEmpresaRef = useRef<NodeJS.Timeout | null>(null);
   const idsNotificadosRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -144,6 +146,10 @@ export default function MonitorAlarmas() {
   useEffect(() => {
     nuevaCompulsaAlertaRef.current = nuevaCompulsaAlerta;
   }, [nuevaCompulsaAlerta]);
+
+  useEffect(() => {
+    alertaEmpresaB2BRef.current = alertaEmpresaB2B;
+  }, [alertaEmpresaB2B]);
 
   const sincronizarConfigAlarma = () => {
     try {
@@ -166,7 +172,10 @@ export default function MonitorAlarmas() {
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => {});
       }
-      if (nuevaCompulsaAlertaRef.current && sonidoHabilitadoRef.current) {
+      if (
+        (nuevaCompulsaAlertaRef.current || alertaEmpresaB2BRef.current) &&
+        sonidoHabilitadoRef.current
+      ) {
         reproducirAlarmaPotente(volumenAlarmaRef.current, tonoAlarmaRef.current);
       }
     };
@@ -206,6 +215,20 @@ export default function MonitorAlarmas() {
       localStorage.setItem(`compulsa_silenciada_${nuevaCompulsaAlertaRef.current.id}`, '1');
     }
     setNuevaCompulsaAlerta(null);
+  };
+
+  const detenerAlarmaEmpresaB2B = () => {
+    if (intervaloAlarmaEmpresaRef.current) {
+      clearInterval(intervaloAlarmaEmpresaRef.current);
+      intervaloAlarmaEmpresaRef.current = null;
+    }
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      navigator.vibrate(0);
+    }
+    if (alertaEmpresaB2BRef.current?.id) {
+      localStorage.setItem(alertaEmpresaB2BRef.current.id, '1');
+    }
+    setAlertaEmpresaB2B(null);
   };
 
   const dispararAlarmaContinuaCompulsa = (sol: any) => {
@@ -248,13 +271,14 @@ export default function MonitorAlarmas() {
     uniqueKey: string,
     tipo: 'consulta' | 'cotizacion',
     titulo: string,
-    detalle: string
+    detalle: string,
+    solicitudId: string,
+    aclaracionId?: string
   ) => {
     if (localStorage.getItem(uniqueKey) || idsNotificadosRef.current.has(uniqueKey)) return;
     idsNotificadosRef.current.add(uniqueKey);
-    localStorage.setItem(uniqueKey, '1');
 
-    setAlertaEmpresaB2B({ id: uniqueKey, tipo, titulo, detalle });
+    setAlertaEmpresaB2B({ id: uniqueKey, tipo, titulo, detalle, solicitudId, aclaracionId });
     window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
 
     if (sonidoHabilitadoRef.current && volumenAlarmaRef.current > 0) {
@@ -263,6 +287,19 @@ export default function MonitorAlarmas() {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate([400, 150, 400]);
     }
+
+    if (intervaloAlarmaEmpresaRef.current) {
+      clearInterval(intervaloAlarmaEmpresaRef.current);
+    }
+    intervaloAlarmaEmpresaRef.current = setInterval(() => {
+      if (sonidoHabilitadoRef.current && volumenAlarmaRef.current > 0) {
+        reproducirAlarmaPotente(volumenAlarmaRef.current, tonoAlarmaRef.current);
+      }
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate([400, 150, 400]);
+      }
+    }, 2000);
+
     mostrarNotificacionNativa(titulo, detalle, uniqueKey);
   };
 
@@ -286,8 +323,32 @@ export default function MonitorAlarmas() {
 
   const irACotizarCompulsa = () => {
     detenerAlarmaCompulsa();
-    router.push('/compras');
+    router.push('/compras?tab=compulsa');
     window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
+  };
+
+  const irAConsultaOCotizacionEmpresa = () => {
+    const alerta = alertaEmpresaB2BRef.current;
+    detenerAlarmaEmpresaB2B();
+    if (!alerta) return;
+
+    const params = new URLSearchParams();
+    params.set('tab', 'compulsa');
+    if (alerta.solicitudId) params.set('solId', String(alerta.solicitudId));
+    if (alerta.aclaracionId) params.set('aclId', String(alerta.aclaracionId));
+
+    router.push(`/compras?${params.toString()}`);
+
+    setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('obraclick_abrir_consulta_rfq', {
+          detail: {
+            solicitudId: alerta.solicitudId,
+            aclaracionId: alerta.aclaracionId,
+          },
+        })
+      );
+    }, 150);
   };
 
   useEffect(() => {
@@ -342,7 +403,9 @@ export default function MonitorAlarmas() {
                 `acl_notificada_${acl.id}`,
                 'consulta',
                 `Consulta anónima en pedido (${sol.rubro})`,
-                `Un comercio preguntó: "${acl.pregunta}"`
+                `Un comercio preguntó: "${acl.pregunta}"`,
+                String(sol.id),
+                String(acl.id)
               );
             }
           }
@@ -363,7 +426,8 @@ export default function MonitorAlarmas() {
                 `cot_notificada_${cot.id}`,
                 'cotizacion',
                 `Nueva cotización recibida de ${cot.comercio_nombre}`,
-                `Oferta por ${cot.moneda} $${Number(cot.total || 0).toLocaleString('es-AR')} (${cot.plazo_entrega})`
+                `Oferta por ${cot.moneda} $${Number(cot.total || 0).toLocaleString('es-AR')} (${cot.plazo_entrega})`,
+                String(cot.solicitud_id)
               );
             }
           }
@@ -399,6 +463,9 @@ export default function MonitorAlarmas() {
       supabase.removeChannel(canalRealtime);
       if (intervaloAlarmaCompulsaRef.current) {
         clearInterval(intervaloAlarmaCompulsaRef.current);
+      }
+      if (intervaloAlarmaEmpresaRef.current) {
+        clearInterval(intervaloAlarmaEmpresaRef.current);
       }
     };
   }, []);
@@ -516,15 +583,11 @@ export default function MonitorAlarmas() {
         </div>
       )}
 
-      {/* 2. ALERTA EN VIVO PARA EMPRESAS POR CONSULTA O COTIZACIÓN DE COMERCIO */}
+      {/* 2. ALERTA SONORA CONTINUA PARA EMPRESAS POR CONSULTA O COTIZACIÓN DE COMERCIO */}
       {alertaEmpresaB2B && (
         <div
-          onClick={() => {
-            setAlertaEmpresaB2B(null);
-            router.push('/compras');
-            window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
-          }}
-          className="fixed top-6 right-6 bg-[#181818] hover:bg-[#222222] border-2 border-[#D4EE36] shadow-2xl rounded-2xl p-4 flex items-start gap-3.5 z-[10095] max-w-sm animate-bounce cursor-pointer"
+          onClick={irAConsultaOCotizacionEmpresa}
+          className="fixed top-6 right-6 bg-[#181818] hover:bg-[#222222] border-2 border-[#D4EE36] shadow-[0_0_35px_rgba(212,238,54,0.35)] rounded-2xl p-4 flex items-start gap-3.5 z-[10095] max-w-sm animate-bounce cursor-pointer"
         >
           <div className="w-10 h-10 rounded-full bg-[#D4EE36]/20 text-[#D4EE36] flex items-center justify-center flex-shrink-0">
             <MessageSquare className="w-5 h-5" />
@@ -545,8 +608,9 @@ export default function MonitorAlarmas() {
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setAlertaEmpresaB2B(null);
+              detenerAlarmaEmpresaB2B();
             }}
+            title="Silenciar alarma"
             className="text-gray-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />

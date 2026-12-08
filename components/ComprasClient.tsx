@@ -166,7 +166,20 @@ export default function ComprasClient({
       .order('created_at', { ascending: false });
     if (Array.isArray(compData)) setCompras(compData);
   };
-
+useEffect(() => {
+    const activarTabDesdeUrlOEvento = () => {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'compulsa') {
+        setVista('compulsa');
+      }
+    };
+    activarTabDesdeUrlOEvento();
+    const onAbrirConsulta = () => setVista('compulsa');
+    window.addEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
+    return () => window.removeEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
+  }, []);
+  
   useEffect(() => {
     setMontado(true);
     recargarSoloComprasLivianas();

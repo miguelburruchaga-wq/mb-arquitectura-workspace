@@ -287,7 +287,6 @@ export default function ModuloCompulsaYComercios({
   const [solicitudes, setSolicitudes] = useState<any[]>(solicitudesIniciales);
   const [cotizaciones, setCotizaciones] = useState<any[]>(cotizacionesIniciales);
 
-  // Recarga en vivo de solicitudes, consultas anónimas y cotizaciones sin refrescar la página
   const recargarEnVivoCompulsas = async () => {
     const [resSol, resCot, resEmp] = await Promise.all([
       supabase.from('solicitudes_cotizacion').select('*').order('created_at', { ascending: false }),
@@ -299,19 +298,52 @@ export default function ModuloCompulsaYComercios({
     if (Array.isArray(resEmp.data)) setEmpresas(resEmp.data);
   };
 
+  const [nuevaPreguntaPorSol, setNuevaPreguntaPorSol] = useState<Record<string, string>>({});
+  const [nuevaRespuestaPorAcl, setNuevaRespuestaPorAcl] = useState<Record<string, string>>({});
+  const [aclaracionResaltadaId, setAclaracionResaltadaId] = useState<string | null>(null);
+
   useEffect(() => {
     setMontado(true);
     sincronizarConfiguracion();
     recargarEnVivoCompulsas();
 
+    const enfocarConsulta = (solId?: string | null, aclId?: string | null) => {
+      const targetId = aclId ? `acl-${aclId}` : solId ? `sol-${solId}` : null;
+      if (!targetId) return;
+      if (aclId) setAclaracionResaltadaId(aclId);
+
+      setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          const input = el.querySelector('input');
+          if (input) input.focus();
+        }
+        setTimeout(() => setAclaracionResaltadaId(null), 5000);
+      }, 350);
+    };
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      enfocarConsulta(params.get('solId'), params.get('aclId'));
+    }
+
     const onUpdateLive = () => recargarEnVivoCompulsas();
+    const onAbrirConsulta = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail || {};
+      recargarEnVivoCompulsas();
+      enfocarConsulta(detail.solicitudId, detail.aclaracionId);
+    };
+
     window.addEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
     window.addEventListener('obraclick_actualizar_compulsas', onUpdateLive);
+    window.addEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
     const timer = setInterval(recargarEnVivoCompulsas, 5000);
 
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
       window.removeEventListener('obraclick_actualizar_compulsas', onUpdateLive);
+      window.removeEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
       clearInterval(timer);
     };
   }, []);
@@ -335,9 +367,6 @@ export default function ModuloCompulsaYComercios({
   const [itemsSol, setItemsSol] = useState<ItemSolicitudRfq[]>([
     { id: 'rfq-1', cantidad: 100, unidad: 'BOLSAS', descripcion: '' },
   ]);
-
-  const [nuevaPreguntaPorSol, setNuevaPreguntaPorSol] = useState<Record<string, string>>({});
-  const [nuevaRespuestaPorAcl, setNuevaRespuestaPorAcl] = useState<Record<string, string>>({});
 
   const [solicitudCotizando, setSolicitudCotizando] = useState<any | null>(null);
   const [comercioSeleccionadoId, setComercioSeleccionadoId] = useState('');
@@ -623,7 +652,23 @@ export default function ModuloCompulsaYComercios({
       const actualizadas = actuales.map((a) =>
         a.id === aclId ? { ...a, respuesta: respTexto, fecha_respuesta: new Date().toLocaleDateString('es-AR') } : a
       );
-      const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
+      const { error } = await supabase
+        .from('solicitudes_cotizacion')
+        .update({ aclaraciones: actualizadas })
+        .eq('id', sol.id);
+      if (error) {
+        alert('Error al guardar respuesta: ' + error.message);
+        return;
+      }
+      setSolicitudes((prev) => prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s)));
+      setNuevaRespuestaPorAcl((prev) => ({ ...prev, [aclId]: '' }));
+      onNotificar('Aclaración publicada para todos los comercios cotizantes');
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
     if (guardando) return;
     setGuardando(true);
     try {
@@ -643,21 +688,6 @@ export default function ModuloCompulsaYComercios({
         prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
       );
       onNotificar('Consulta eliminada');
-    } finally {
-      setGuardando(false);
-    }
-  };
-      const { error } = await supabase
-        .from('solicitudes_cotizacion')
-        .update({ aclaraciones: actualizadas })
-        .eq('id', sol.id);
-      if (error) {
-        alert('Error al guardar respuesta: ' + error.message);
-        return;
-      }
-      setSolicitudes((prev) => prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s)));
-      setNuevaRespuestaPorAcl((prev) => ({ ...prev, [aclId]: '' }));
-      onNotificar('Aclaración publicada para todos los comercios cotizantes');
     } finally {
       setGuardando(false);
     }
@@ -920,30 +950,7 @@ export default function ModuloCompulsaYComercios({
     );
     onNotificar('Pedido anónimo copiado para enviar a comercios de la zona');
   };
-const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
-    if (guardando) return;
-    setGuardando(true);
-    try {
-      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
-        ? sol.aclaraciones
-        : [];
-      const actualizadas = actuales.filter((a) => a.id !== aclId);
-      const { error } = await supabase
-        .from('solicitudes_cotizacion')
-        .update({ aclaraciones: actualizadas })
-        .eq('id', sol.id);
-      if (error) {
-        alert('Error al eliminar consulta: ' + error.message);
-        return;
-      }
-      setSolicitudes((prev) =>
-        prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
-      );
-      onNotificar('Consulta eliminada');
-    } finally {
-      setGuardando(false);
-    }
-  };
+
   const renderBloqueAclaracionesPublicas = (sol: any, modoComercio: boolean) => {
     const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
     return (
@@ -961,7 +968,15 @@ const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
         {aclaraciones.length > 0 && (
           <div className="space-y-2">
             {aclaraciones.map((acl) => (
-              <div key={acl.id} className="bg-[#121212] border border-white/10 rounded-lg p-2.5 space-y-1.5">
+              <div
+                id={`acl-${acl.id}`}
+                key={acl.id}
+                className={`rounded-lg p-2.5 space-y-1.5 transition-all ${
+                  aclaracionResaltadaId === acl.id
+                    ? 'bg-[#D4EE36]/15 border-2 border-[#D4EE36] shadow-lg'
+                    : 'bg-[#121212] border border-white/10'
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-gray-200">
                     <span className="px-1.5 py-0.2 rounded bg-white/10 text-[10px] font-bold text-gray-300 mr-1.5">
@@ -996,7 +1011,7 @@ const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
                       value={nuevaRespuestaPorAcl[acl.id] || ''}
                       onChange={(e) => setNuevaRespuestaPorAcl((prev) => ({ ...prev, [acl.id]: e.target.value }))}
                       placeholder="Escribí la aclaración técnica (ej. Cemento Portland normal, Cal hidráulica)..."
-                      className="flex-1 bg-[#1C1C1C] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
+                      className="flex-1 bg-[#1C1C1C] border border-gray-700 focus:border-[#D4EE36] rounded-lg px-2.5 py-1 text-xs text-white outline-none"
                     />
                     <button
                       type="button"
@@ -1126,7 +1141,11 @@ const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
               const mejorOferta = ofertas[0] || null;
 
               return (
-                <div key={sol.id} className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4 shadow-xl">
+                <div
+                  id={`sol-${sol.id}`}
+                  key={sol.id}
+                  className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4 shadow-xl"
+                >
                   <div className="flex flex-wrap justify-between items-start gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
