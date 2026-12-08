@@ -623,6 +623,30 @@ export default function ModuloCompulsaYComercios({
       const actualizadas = actuales.map((a) =>
         a.id === aclId ? { ...a, respuesta: respTexto, fecha_respuesta: new Date().toLocaleDateString('es-AR') } : a
       );
+      const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
+    if (guardando) return;
+    setGuardando(true);
+    try {
+      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
+        ? sol.aclaraciones
+        : [];
+      const actualizadas = actuales.filter((a) => a.id !== aclId);
+      const { error } = await supabase
+        .from('solicitudes_cotizacion')
+        .update({ aclaraciones: actualizadas })
+        .eq('id', sol.id);
+      if (error) {
+        alert('Error al eliminar consulta: ' + error.message);
+        return;
+      }
+      setSolicitudes((prev) =>
+        prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
+      );
+      onNotificar('Consulta eliminada');
+    } finally {
+      setGuardando(false);
+    }
+  };
       const { error } = await supabase
         .from('solicitudes_cotizacion')
         .update({ aclaraciones: actualizadas })
@@ -896,7 +920,30 @@ export default function ModuloCompulsaYComercios({
     );
     onNotificar('Pedido anónimo copiado para enviar a comercios de la zona');
   };
-
+const eliminarAclaracionPublica = async (sol: any, aclId: string) => {
+    if (guardando) return;
+    setGuardando(true);
+    try {
+      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
+        ? sol.aclaraciones
+        : [];
+      const actualizadas = actuales.filter((a) => a.id !== aclId);
+      const { error } = await supabase
+        .from('solicitudes_cotizacion')
+        .update({ aclaraciones: actualizadas })
+        .eq('id', sol.id);
+      if (error) {
+        alert('Error al eliminar consulta: ' + error.message);
+        return;
+      }
+      setSolicitudes((prev) =>
+        prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
+      );
+      onNotificar('Consulta eliminada');
+    } finally {
+      setGuardando(false);
+    }
+  };
   const renderBloqueAclaracionesPublicas = (sol: any, modoComercio: boolean) => {
     const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
     return (
@@ -922,7 +969,19 @@ export default function ModuloCompulsaYComercios({
                     </span>
                     <span className="font-semibold">{acl.pregunta}</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 flex-shrink-0">{acl.fecha_pregunta}</span>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <span className="text-[10px] text-gray-500">{acl.fecha_pregunta}</span>
+                    {(modoComercio || esSuperAdmin) && (
+                      <button
+                        type="button"
+                        onClick={() => eliminarAclaracionPublica(sol, acl.id)}
+                        title="Borrar esta consulta"
+                        className="text-gray-400 hover:text-rose-400 p-0.5 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {acl.respuesta ? (
