@@ -1341,7 +1341,7 @@ export default function ModalAjustesEstudio({
                     <ChevronDown className="w-4 h-4 text-gray-400" />
                   </button>
                   {dropAbierto === 'tono' && (
-                    <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
+                    <div className="absolute left-0 right-0 bottom-full mb-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
                       {TONOS_ALARMA_DISPONIBLES.map((tn) => (
                         <button
                           key={tn.id}
