@@ -20,6 +20,10 @@ export interface UsuarioSesion {
   email: string;
   rol: string;
   tipo_acceso: string;
+  rol_b2b: 'super_admin' | 'constructora' | 'comercio';
+  es_titular_empresa?: boolean;
+  empresa_id?: string | null;
+  empresa_nombre?: string;
   foto_url?: string;
 }
 
@@ -42,7 +46,30 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
-const EMAIL_PROPIETARIO = 'alejandrofego1986@gmail.com';
+const SUPER_ADMINS = [
+  'alejandrofego1986@gmail.com',
+  'miguel.burruchaga@mbarquitectura.com.ar',
+];
+
+export function determinarRolB2B(
+  email?: string,
+  tipoAcceso?: string
+): 'super_admin' | 'constructora' | 'comercio' {
+  const mail = String(email || '').trim().toLowerCase();
+  const tipo = String(tipoAcceso || '').trim().toLowerCase();
+
+  if (SUPER_ADMINS.includes(mail) || tipo.includes('super admin') || tipo.includes('maestro')) {
+    return 'super_admin';
+  }
+  if (
+    mail === 'silvanacardozo1984@gmail.com' ||
+    tipo.includes('comercio') ||
+    tipo.includes('proveedor')
+  ) {
+    return 'comercio';
+  }
+  return 'constructora';
+}
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
   const { idioma, setIdioma } = usePreferencias();
@@ -64,14 +91,66 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   ): Promise<{ autorizado: boolean; motivo?: string; registro?: RegistroEquipoAuth }> => {
     const limpio = correoIngresado.trim().toLowerCase();
 
+    // 1. Verificar si es Super Admin (Creador de la App Maestra)
+    if (SUPER_ADMINS.includes(limpio)) {
+      return {
+        autorizado: true,
+        registro: {
+          nombre: limpio.includes('miguel') ? 'Miguel Burruchaga' : 'Alejandro Fego',
+          email: limpio,
+          rol: 'Creador · Plataforma Maestra',
+          tipo_acceso: 'Super Admin',
+          rol_b2b: 'super_admin',
+          es_titular_empresa: true,
+          empresa_nombre: 'ObraClick · Master',
+          foto_url: fotoGoogle,
+        },
+      };
+    }
+
+    // 2. Verificar si es Titular de una Empresa o Comercio registrado en la tabla `empresas`
+    const { data: listaEmpresas } = await supabase
+      .from('empresas')
+      .select('id, nombre, titular_nombre, email, tipo, plan_activo, estado_plan')
+      .ilike('email', limpio)
+      .limit(1);
+
+    const empEncontrada = listaEmpresas?.[0];
+    if (empEncontrada) {
+      if (
+        empEncontrada.plan_activo === false ||
+        String(empEncontrada.estado_plan || '').toLowerCase() === 'suspendido'
+      ) {
+        return {
+          autorizado: false,
+          motivo: 'La suscripción de tu empresa se encuentra pausada. Contactá al soporte de ObraClick.',
+        };
+      }
+      const esComercio = empEncontrada.tipo === 'comercio';
+      return {
+        autorizado: true,
+        registro: {
+          nombre: empEncontrada.titular_nombre || empEncontrada.nombre,
+          email: limpio,
+          rol: esComercio ? 'Titular de Comercio' : 'Titular de Empresa',
+          tipo_acceso: esComercio ? 'Titular Comercio' : 'Titular Empresa',
+          rol_b2b: esComercio ? 'comercio' : 'constructora',
+          es_titular_empresa: true,
+          empresa_id: empEncontrada.id,
+          empresa_nombre: empEncontrada.nombre,
+          foto_url: fotoGoogle,
+        },
+      };
+    }
+
+    // 3. Verificar si es un integrante invitado dentro de la tabla `equipo` de alguna empresa
     const { data: listaEquipo } = await supabase
       .from('equipo')
-      .select('id, nombre, email, rol, tipo_acceso, estado, foto_url, password')
+      .select('id, nombre, email, rol, tipo_acceso, estado, foto_url, password, empresa_id, empresa_nombre')
       .ilike('email', limpio)
       .limit(1);
 
     const encontrado = listaEquipo?.[0];
-
     if (encontrado) {
       if (String(encontrado.estado || '').toLowerCase() === 'suspendido') {
         return { autorizado: false, motivo: 'Tu usuario se encuentra suspendido por el titular.' };
@@ -79,20 +158,48 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       if (fotoGoogle && !encontrado.foto_url && encontrado.id) {
         supabase.from('equipo').update({ foto_url: fotoGoogle }).eq('id', encontrado.id).then(() => {});
       }
-      return {
-        autorizado: true,
-        registro: { ...encontrado, foto_url: encontrado.foto_url || fotoGoogle },
-      };
-    }
-
-    if (limpio === EMAIL_PROPIETARIO) {
+      const esTitularEq = String(encontrado.tipo_acceso || '').toLowerCase().includes('titular');
       return {
         autorizado: true,
         registro: {
-          nombre: 'Alejandro Fego',
-          email: EMAIL_PROPIETARIO,
-          rol: 'Dirección de Proyecto y Diseño',
-          tipo_acceso: 'Titular del Estudio',
+          ...encontrado,
+          rol_b2b: determinarRolB2B(limpio, encontrado.tipo_acceso),
+          es_titular_empresa: esTitularEq,
+          empresa_id: encontrado.empresa_id || null,
+          empresa_nombre: encontrado.empresa_nombre || 'Empresa',
+          foto_url: encontrado.foto_url || fotoGoogle,
+        },
+      };
+    }
+
+    // 4. Correos de prueba prehabilitados
+    if (limpio === 'silvanacardozo1984@gmail.com') {
+      return {
+        autorizado: true,
+        registro: {
+          nombre: 'Silvana Cardozo',
+          email: limpio,
+          rol: 'Titular de Comercio',
+          tipo_acceso: 'Titular Comercio',
+          rol_b2b: 'comercio',
+          es_titular_empresa: true,
+          empresa_nombre: 'Comercio Adherido',
+          foto_url: fotoGoogle,
+        },
+      };
+    }
+
+    if (limpio === 'zoemilagrosfego@gmail.com') {
+      return {
+        autorizado: true,
+        registro: {
+          nombre: 'Zoe Milagros Fego',
+          email: limpio,
+          rol: 'Titular de Empresa',
+          tipo_acceso: 'Titular Empresa',
+          rol_b2b: 'constructora',
+          es_titular_empresa: true,
+          empresa_nombre: 'Empresa Constructora',
           foto_url: fotoGoogle,
         },
       };
@@ -101,16 +208,23 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     return {
       autorizado: false,
       motivo:
-        'Acceso privado: este correo no está habilitado. Pedile al titular del estudio que te sume desde la sección Equipo.',
+        'Acceso privado: este correo no está habilitado. Pedile al titular de tu empresa o al administrador de ObraClick que te dé de alta.',
     };
   };
 
   const iniciarSesionEnApp = (u: UsuarioSesion) => {
-    setUsuario(u);
+    const conRol: UsuarioSesion = {
+      ...u,
+      rol_b2b: u.rol_b2b || determinarRolB2B(u.email, u.tipo_acceso),
+    };
+    setUsuario(conRol);
     try {
-      localStorage.setItem('mb_sesion_usuario', JSON.stringify(u));
+      localStorage.setItem('mb_sesion_usuario', JSON.stringify(conRol));
     } catch {
       // Silencioso
+    }
+    if (conRol.rol_b2b === 'comercio' && window.location.pathname !== '/compras') {
+      window.location.href = '/compras';
     }
   };
 
@@ -134,7 +248,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       try {
         const saved = localStorage.getItem('mb_sesion_usuario');
         if (saved && activo) {
-          setUsuario(JSON.parse(saved));
+          const parsed = JSON.parse(saved);
+          parsed.rol_b2b = parsed.rol_b2b || determinarRolB2B(parsed.email, parsed.tipo_acceso);
+          setUsuario(parsed);
           setVerificando(false);
         }
 
@@ -160,8 +276,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
               id: reg.id,
               nombre: reg.nombre || session.user.user_metadata?.full_name || googleEmail,
               email: googleEmail,
-              rol: reg.rol || 'Arquitecto Proyectista',
-              tipo_acceso: reg.tipo_acceso || 'Invitado',
+              rol: reg.rol,
+              tipo_acceso: reg.tipo_acceso,
+              rol_b2b: reg.rol_b2b,
+              es_titular_empresa: reg.es_titular_empresa,
+              empresa_id: reg.empresa_id,
+              empresa_nombre: reg.empresa_nombre,
               foto_url: reg.foto_url || googleAvatar,
             });
           } else {
@@ -194,8 +314,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
             id: reg.id,
             nombre: reg.nombre || session.user.user_metadata?.full_name || googleEmail,
             email: googleEmail,
-            rol: reg.rol || 'Arquitecto Proyectista',
-            tipo_acceso: reg.tipo_acceso || 'Invitado',
+            rol: reg.rol,
+            tipo_acceso: reg.tipo_acceso,
+            rol_b2b: reg.rol_b2b,
+            es_titular_empresa: reg.es_titular_empresa,
+            empresa_id: reg.empresa_id,
+            empresa_nombre: reg.empresa_nombre,
             foto_url: reg.foto_url || googleAvatar,
           });
         } else {
@@ -240,14 +364,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           .eq('id', reg.id);
       }
       setCargando(false);
-      iniciarSesionEnApp({
-        id: reg.id,
-        nombre: reg.nombre,
-        email: reg.email || email.trim(),
-        rol: reg.rol || 'Arquitecto Proyectista',
-        tipo_acceso: reg.tipo_acceso || 'Invitado',
-        foto_url: reg.foto_url,
-      });
+      iniciarSesionEnApp(reg);
       return;
     }
 
@@ -262,14 +379,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     }
 
     setCargando(false);
-    iniciarSesionEnApp({
-      id: reg.id,
-      nombre: reg.nombre,
-      email: reg.email || email.trim(),
-      rol: reg.rol || 'Arquitecto Proyectista',
-      tipo_acceso: reg.tipo_acceso || 'Invitado',
-      foto_url: reg.foto_url,
-    });
+    iniciarSesionEnApp(reg);
   };
 
   const manejarContinuarGoogle = async () => {
@@ -296,9 +406,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const entrarDemo = () => {
     iniciarSesionEnApp({
       nombre: 'Invitado Demo',
-      email: 'demo@mbarquitectura.com',
+      email: 'demo@obraclick.app',
       rol: 'Vista Previa',
       tipo_acceso: 'Demo',
+      rol_b2b: 'super_admin',
+      es_titular_empresa: true,
+      empresa_nombre: 'ObraClick Demo',
     });
   };
 
@@ -347,11 +460,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         <div className="w-12 h-12 rounded-2xl bg-[#EAB308] text-black flex items-center justify-center shadow-[0_0_30px_rgba(234,179,8,0.35)] mb-4">
           <Compass className="w-6 h-6 stroke-[2.2]" />
         </div>
-        <h1 className="text-2xl font-extrabold text-white tracking-tight">
-          Arquitectos Workspace
-        </h1>
+        <h1 className="text-2xl font-extrabold text-white tracking-tight">ObraClick</h1>
         <p className="text-xs text-gray-400 mt-1">
-          Sistema de Gestión de Arquitectura · Claridad y Acción
+          Gestión de Obras, Acopios y Compras Inteligentes
         </p>
       </div>
 
@@ -362,7 +473,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           </h2>
           <p className="text-xs text-gray-400 mt-1">
             {modo === 'registro'
-              ? 'Ingresá el correo que habilitó el titular y creá tu contraseña.'
+              ? 'Ingresá tu correo habilitado y creá tu contraseña.'
               : 'Ingresá con Google o con tu correo y contraseña.'}
           </p>
         </div>
@@ -424,7 +535,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="correo@estudio.com"
+              placeholder="correo@empresa.com"
               className="w-full bg-[#1C1D22] border border-white/10 focus:border-[#EAB308] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none"
             />
           </div>
@@ -438,7 +549,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
                   onClick={() => {
                     setErrorMsg(null);
                     setOkMsg(
-                      'Si sos el titular o un invitado habilitado, podés restablecer tu clave desde "¿Es tu primer ingreso? Registrarme".'
+                      'Si es tu primer ingreso, tocá "Registrarme" abajo para crear tu contraseña.'
                     );
                   }}
                   className="text-[11px] font-semibold text-[#EAB308] hover:underline cursor-pointer"
@@ -524,12 +635,6 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
             <span>Ver Demo interactiva</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
-        </div>
-
-        <div className="text-center pt-1">
-          <span className="text-[11px] text-gray-500 underline cursor-pointer hover:text-gray-300">
-            Condiciones de Uso y Política de Privacidad
-          </span>
         </div>
       </div>
     </div>

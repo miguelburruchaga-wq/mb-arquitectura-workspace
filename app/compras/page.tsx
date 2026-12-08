@@ -4,7 +4,16 @@ import ComprasClient from '@/components/ComprasClient';
 export const dynamic = 'force-dynamic';
 
 export default async function PaginaCompras() {
-  const [{ data: compras }, { data: proyectos }, { data: proveedores }] = await Promise.all([
+  const [
+    { data: compras },
+    { data: proyectos },
+    { data: proveedores },
+    { data: acopios },
+    { data: consultasStock },
+    { data: empresas },
+    { data: solicitudes },
+    { data: cotizaciones },
+  ] = await Promise.all([
     supabase
       .from('compras')
       .select(
@@ -14,12 +23,32 @@ export default async function PaginaCompras() {
       .order('created_at', { ascending: false }),
     supabase
       .from('proyectos')
-      .select('id, codigo, nombre, estado')
+      .select('id, codigo, nombre, estado, ubicacion')
       .order('created_at', { ascending: false }),
     supabase
       .from('proveedores')
       .select('*')
       .order('nombre', { ascending: true }),
+    supabase
+      .from('acopios_obras')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('consultas_stock')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('empresas')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('solicitudes_cotizacion')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('cotizaciones_proveedores')
+      .select('*')
+      .order('created_at', { ascending: false }),
   ]);
 
   return (
@@ -27,6 +56,11 @@ export default async function PaginaCompras() {
       comprasIniciales={compras || []}
       proyectos={proyectos || []}
       proveedores={proveedores || []}
+      acopiosIniciales={acopios || []}
+      consultasIniciales={consultasStock || []}
+      empresasIniciales={empresas || []}
+      solicitudesIniciales={solicitudes || []}
+      cotizacionesIniciales={cotizaciones || []}
     />
   );
 }

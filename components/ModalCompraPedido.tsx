@@ -56,7 +56,7 @@ function normalizarNroComprobante(nro: string): string {
 }
 
 const OPCIONES_MONEDA: ('ARS' | 'USD')[] = ['ARS', 'USD'];
-const OPCIONES_ESTADO = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago'];
+const OPCIONES_ESTADO = ['Encargado', 'En tránsito', 'Entregado', 'Pendiente de pago', 'Acopio'];
 const OPCIONES_COMPROBANTE = [
   'Factura',
   'Factura A',
@@ -221,7 +221,7 @@ export default function ModalCompraPedido({
       supabase
         .from('compras')
         .select(
-          'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado'
+          'id, proyecto_codigo, proyecto_nombre, proveedor, cuit, concepto, nro_orden, tipo_comprobante, fecha, moneda, importe, valor_usd, importe_usd, estado, detalle_oc'
         )
         .order('fecha', { ascending: false }),
     ]).then(([resProv, resComp]) => {
@@ -525,6 +525,64 @@ export default function ModalCompraPedido({
     setInfoAutoLectura(null);
   };
 
+  const sincronizarAcopioSiCorresponde = async (
+    compraPayload: Record<string, any>,
+    detalleItemsOc?: any[]
+  ) => {
+    if (compraPayload.estado !== 'Acopio') return;
+
+    const nroFac = String(compraPayload.nro_orden || '').trim();
+    const { data: existentes } = await supabase
+      .from('acopios_obras')
+      .select('id, nro_orden_compra, proveedor, proyecto_codigo')
+      .eq('proveedor', compraPayload.proveedor);
+
+    const yaRegistrado = (existentes || []).find(
+      (a: any) =>
+        (nroFac && String(a.nro_orden_compra || '').trim() === nroFac) ||
+        (!nroFac && String(a.proyecto_codigo || '') === String(compraPayload.proyecto_codigo || ''))
+    );
+
+    if (yaRegistrado) return;
+
+    const itemsAcopio =
+      Array.isArray(detalleItemsOc) && detalleItemsOc.length > 0
+        ? detalleItemsOc.map((it: any, idx: number) => ({
+            id: `ac-it-${Date.now()}-${idx}`,
+            descripcion: it.descripcion || compraPayload.concepto,
+            unidad: it.unidad || 'C/U',
+            cantidad_comprada: Number(it.cantidad || 1),
+            cantidad_retirada: 0,
+            precio_unitario: Number(it.precioUnitario || 0),
+          }))
+        : [
+            {
+              id: `ac-it-${Date.now()}-0`,
+              descripcion: compraPayload.concepto || 'Materiales acopiados',
+              unidad: 'GLOBAL',
+              cantidad_comprada: 1,
+              cantidad_retirada: 0,
+              precio_unitario: Number(compraPayload.importe || 0),
+            },
+          ];
+
+    await supabase.from('acopios_obras').insert([
+      {
+        proyecto_codigo: compraPayload.proyecto_codigo || null,
+        proyecto_nombre: compraPayload.proyecto_nombre || null,
+        proveedor: compraPayload.proveedor,
+        nro_orden_compra: nroFac || null,
+        fecha_compra: compraPayload.fecha,
+        moneda: compraPayload.moneda,
+        monto_total: Number(compraPayload.importe || 0),
+        estado: 'Activo',
+        items: itemsAcopio,
+        remitos: [],
+        notas: compraPayload.notas || null,
+      },
+    ]);
+  };
+
   const guardarCompra = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cargando) return;
@@ -560,6 +618,9 @@ export default function ModalCompraPedido({
         }]`;
       }
 
+      const detalleItemsHerencia =
+        ocSeleccionadaObj?.detalle_oc?.items || compraEditando?.detalle_oc?.items || null;
+
       const payload: Record<string, any> = {
         proyecto_codigo: proy?.codigo || proyectoCodigo || null,
         proyecto_nombre: proy?.nombre || null,
@@ -576,6 +637,7 @@ export default function ModalCompraPedido({
         estado,
         archivo_url: archivoUrl.trim() || null,
         notas: notaFinal,
+        ...(detalleItemsHerencia ? { detalle_oc: { items: detalleItemsHerencia } } : {}),
       };
 
       if (compraEditando) {
@@ -595,7 +657,6 @@ export default function ModalCompraPedido({
         }
       }
 
-      // Marcar la Orden de Compra vinculada como Convertida en Compra
       if (ocSeleccionadaObj?.id) {
         await supabase
           .from('compras')
@@ -603,9 +664,15 @@ export default function ModalCompraPedido({
           .eq('id', ocSeleccionadaObj.id);
       }
 
+      if (estado === 'Acopio') {
+        await sincronizarAcopioSiCorresponde(payload, detalleItemsHerencia);
+      }
+
       onClose();
       onGuardado(
-        compraEditando
+        estado === 'Acopio'
+          ? 'Compra registrada y enviada a Control de Acopios'
+          : compraEditando
           ? 'Compra actualizada correctamente'
           : tipoComprobante === 'Nota de Crédito'
           ? 'Nota de Crédito registrada como Ingreso en Finanzas'
@@ -642,7 +709,6 @@ export default function ModalCompraPedido({
     <>
       {createPortal(
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
-          {/* CARTEL FLOTANTE DE COMPROBANTE DUPLICADO */}
           {alertaDuplicado && (
             <div className="fixed top-6 right-6 bg-[#1C1C1C] border-2 border-[#D4EE36] shadow-2xl rounded-2xl p-4 w-80 z-[10010] space-y-2.5">
               <div className="flex items-center justify-between">
@@ -676,7 +742,6 @@ export default function ModalCompraPedido({
           )}
 
           <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
-            {/* ENCABEZADO */}
             <div className="px-6 pt-5 pb-4 border-b border-gray-800/80 flex justify-between items-start">
               <div>
                 <h2 className="text-lg font-extrabold text-white">
@@ -700,7 +765,6 @@ export default function ModalCompraPedido({
               onSubmit={guardarCompra}
               className="px-6 py-5 overflow-y-auto space-y-4"
             >
-              {/* SELECTOR OPCIONAL DE ORDEN DE COMPRA PRECARGADA */}
               {!compraEditando && ordenesCompraDisponibles.length > 0 && (
                 <div
                   className={`bg-[#1C1C1C] border border-[#D4EE36]/40 rounded-2xl p-3.5 relative ${
@@ -1195,7 +1259,11 @@ export default function ModalCompraPedido({
                     onClick={() =>
                       setDropAbierto((prev) => (prev === 'estado' ? null : 'estado'))
                     }
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                    className={`w-full bg-[#1C1C1C] border rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between cursor-pointer ${
+                      estado === 'Acopio'
+                        ? 'border-[#D4EE36]/70 text-[#D4EE36]'
+                        : 'border-gray-700 text-white'
+                    }`}
                   >
                     <span className="truncate">{estado}</span>
                     <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
@@ -1210,7 +1278,9 @@ export default function ModalCompraPedido({
                             setEstado(est);
                             setDropAbierto(null);
                           }}
-                          className="w-full px-4 py-2 text-left text-xs font-bold text-white hover:bg-white/5 cursor-pointer"
+                          className={`w-full px-4 py-2 text-left text-xs font-bold hover:bg-white/5 cursor-pointer ${
+                            est === 'Acopio' ? 'text-[#D4EE36]' : 'text-white'
+                          }`}
                         >
                           {est}
                         </button>
@@ -1253,10 +1323,16 @@ export default function ModalCompraPedido({
 
               <p
                 className={`text-[11px] -mt-2 relative z-10 ${
-                  esNotaCredito ? 'text-emerald-400 font-semibold' : 'text-gray-400'
+                  estado === 'Acopio'
+                    ? 'text-[#D4EE36] font-semibold'
+                    : esNotaCredito
+                    ? 'text-emerald-400 font-semibold'
+                    : 'text-gray-400'
                 }`}
               >
-                {esNotaCredito
+                {estado === 'Acopio'
+                  ? 'Esta compra se sincronizará automáticamente con "Control de Acopios" para gestionar retiros y solicitar entrega por WhatsApp.'
+                  : esNotaCredito
                   ? 'Esta Nota de Crédito se registra automáticamente como Ingreso en Finanzas (anula/descuenta el egreso).'
                   : 'Esta compra se registra automáticamente como Egreso en Finanzas y en el balance del proyecto.'}
               </p>
@@ -1405,7 +1481,6 @@ export default function ModalCompraPedido({
         document.body
       )}
 
-      {/* VISOR PREVIA DEL COMPROBANTE ADJUNTO */}
       <VisorArchivoModal
         abierto={visorPrevio}
         url={archivoUrl}

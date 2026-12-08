@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
@@ -25,6 +25,8 @@ import {
   KeyRound,
   RotateCcw,
   CreditCard,
+  MapPin,
+  ChevronDown,
 } from 'lucide-react';
 
 const MONEDAS_DISPONIBLES = [
@@ -36,6 +38,8 @@ const MONEDAS_DISPONIBLES = [
   { codigo: 'MXN', nombre: 'Peso mexicano' },
   { codigo: 'BRL', nombre: 'Real brasileño' },
 ];
+
+const PAISES_DISPONIBLES = ['Argentina', 'Uruguay', 'Chile', 'España', 'México', 'Brasil'];
 
 export const ETAPAS_PROYECTO_REALES = [
   'Relevamiento y Concepto',
@@ -121,6 +125,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     nombreEstudio: 'Nombre del estudio',
     titular: 'Profesional titular',
     matricula: 'Matrícula / Registro',
+    ubicacionEmpresa: 'Ubicación / Enlace Google Maps de Mi Empresa (Depósito / Sede)',
     s2: '2. Idioma, país y moneda a utilizar',
     idiomaSis: 'Idioma del sistema',
     idiomaSub: 'Se aplica al instante y se sincroniza en tus dispositivos',
@@ -152,6 +157,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     nombreEstudio: 'Studio name',
     titular: 'Lead architect / Owner',
     matricula: 'License / Registration',
+    ubicacionEmpresa: 'Company Location / Google Maps Link (Warehouse / HQ)',
     s2: '2. Language, country & currency',
     idiomaSis: 'System language',
     idiomaSub: 'Applies instantly and syncs across your devices',
@@ -183,6 +189,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     nombreEstudio: 'Nome do escritório',
     titular: 'Profissional titular',
     matricula: 'Registro / CAU',
+    ubicacionEmpresa: 'Localização / Link Google Maps da Minha Empresa',
     s2: '2. Idioma, país e moeda',
     idiomaSis: 'Idioma do sistema',
     idiomaSub: 'Aplica-se instantaneamente e sincroniza nos seus dispositivos',
@@ -234,6 +241,9 @@ export default function ModalAjustesEstudio({
   const [nombreEstudio, setNombreEstudio] = useState('MB Arquitectura SA');
   const [titular, setTitular] = useState('Alejandro Fego');
   const [matricula, setMatricula] = useState('');
+  const [ubicacionEmpresa, setUbicacionEmpresa] = useState(
+    'Berazategui, Buenos Aires (https://maps.google.com/?q=Berazategui,+Buenos+Aires)'
+  );
   const [pais, setPais] = useState('Argentina');
   const [monedasActivas, setMonedasActivas] = useState<string[]>(['USD', 'ARS']);
   const [monedaPrincipal, setMonedaPrincipal] = useState('ARS');
@@ -246,7 +256,9 @@ export default function ModalAjustesEstudio({
   const [descargando, setDescargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Seguridad PIN Finanzas + Datos Fiscales ARCA (Solo Titular)
+  const [dropAbierto, setDropAbierto] = useState<null | 'pais' | 'moneda'>(null);
+  const refContenedor = useRef<HTMLDivElement>(null);
+
   const [esTitularSesion, setEsTitularSesion] = useState(true);
   const [cuitEstudio, setCuitEstudio] = useState('30-71654321-9');
   const [cbuEstudio, setCbuEstudio] = useState('');
@@ -259,7 +271,18 @@ export default function ModalAjustesEstudio({
   }, []);
 
   useEffect(() => {
+    const cerrarDrop = (e: MouseEvent) => {
+      if (refContenedor.current && !refContenedor.current.contains(e.target as Node)) {
+        setDropAbierto(null);
+      }
+    };
+    document.addEventListener('mousedown', cerrarDrop);
+    return () => document.removeEventListener('mousedown', cerrarDrop);
+  }, []);
+
+  useEffect(() => {
     if (!abierto) return;
+    setDropAbierto(null);
     try {
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
       if (sesionRaw) {
@@ -276,6 +299,7 @@ export default function ModalAjustesEstudio({
         if (parsed.nombreEstudio) setNombreEstudio(parsed.nombreEstudio);
         if (parsed.titular) setTitular(parsed.titular);
         if (parsed.matricula !== undefined) setMatricula(parsed.matricula);
+        if (parsed.ubicacionEmpresa !== undefined) setUbicacionEmpresa(parsed.ubicacionEmpresa);
         if (parsed.pais) setPais(parsed.pais);
         if (Array.isArray(parsed.monedasActivas)) setMonedasActivas(parsed.monedasActivas);
         if (parsed.monedaPrincipal) setMonedaPrincipal(parsed.monedaPrincipal);
@@ -461,7 +485,9 @@ export default function ModalAjustesEstudio({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `respaldo_${nombreEstudio.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `respaldo_${nombreEstudio.replace(/\s+/g, '_')}_${
+        new Date().toISOString().split('T')[0]
+      }.json`;
       a.click();
       URL.revokeObjectURL(url);
       mostrarToast('Respaldo .JSON descargado');
@@ -495,6 +521,7 @@ export default function ModalAjustesEstudio({
       nombreEstudio: estudioLimpio,
       titular: titularLimpio,
       matricula,
+      ubicacionEmpresa: ubicacionEmpresa.trim(),
       idioma,
       pais,
       monedasActivas,
@@ -536,12 +563,15 @@ export default function ModalAjustesEstudio({
     setTimeout(() => onClose(), 550);
   };
 
+  const monedaPrincipalInfo = MONEDAS_DISPONIBLES.find((m) => m.codigo === monedaPrincipal);
+
   return createPortal(
     <div
       onClick={onClose}
       className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm"
     >
       <div
+        ref={refContenedor}
         onClick={(e) => e.stopPropagation()}
         className="bg-[#141414] border border-gray-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
       >
@@ -606,6 +636,24 @@ export default function ModalAjustesEstudio({
                 />
               </div>
             </div>
+
+            {/* UBICACIÓN / GOOGLE MAPS DE MI EMPRESA */}
+            <div>
+              <label className="block text-xs font-semibold text-[#D4EE36] mb-1.5 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5" />
+                {t.ubicacionEmpresa}
+              </label>
+              <input
+                type="text"
+                value={ubicacionEmpresa}
+                onChange={(e) => setUbicacionEmpresa(e.target.value)}
+                placeholder="Ej. Av. Mitre 1540, Berazategui · https://maps.google.com/..."
+                className="w-full bg-[#1A1A1A] border border-[#D4EE36]/40 focus:border-[#D4EE36] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none"
+              />
+              <p className="text-[11px] text-gray-400 mt-1">
+                Esta ubicación se carga automáticamente cuando elegís &ldquo;Ubicación de Mi Empresa&rdquo; en una Compulsa de Precios.
+              </p>
+            </div>
           </section>
 
           {/* 2. IDIOMA, PAÍS Y MONEDA */}
@@ -658,37 +706,73 @@ export default function ModalAjustesEstudio({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
+              {/* DESPLEGABLE ESTILIZADO PAÍS (MISMA VISUAL IMAGEN 3) */}
+              <div className={`relative ${dropAbierto === 'pais' ? 'z-[200]' : 'z-30'}`}>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">{t.pais}</label>
-                <select
-                  value={pais}
-                  onChange={(e) => setPais(e.target.value)}
-                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                <button
+                  type="button"
+                  onClick={() => setDropAbierto((prev) => (prev === 'pais' ? null : 'pais'))}
+                  className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-2xl px-4 py-2.5 text-sm font-bold text-white flex items-center justify-between cursor-pointer"
                 >
-                  <option value="Argentina">Argentina</option>
-                  <option value="Uruguay">Uruguay</option>
-                  <option value="Chile">Chile</option>
-                  <option value="España">España</option>
-                  <option value="México">México</option>
-                  <option value="Brasil">Brasil</option>
-                </select>
+                  <span>{pais}</span>
+                  <ChevronDown className="w-4 h-4 text-gray-400" />
+                </button>
+                {dropAbierto === 'pais' && (
+                  <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
+                    {PAISES_DISPONIBLES.map((pItem) => (
+                      <button
+                        key={pItem}
+                        type="button"
+                        onClick={() => {
+                          setPais(pItem);
+                          setDropAbierto(null);
+                        }}
+                        className={`w-full px-4 py-2 text-left text-xs font-extrabold hover:bg-white/5 cursor-pointer ${
+                          pais === pItem ? 'text-[#D4EE36]' : 'text-white'
+                        }`}
+                      >
+                        {pItem}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div>
+              {/* DESPLEGABLE ESTILIZADO MONEDA (MISMA VISUAL IMAGEN 3) */}
+              <div className={`relative ${dropAbierto === 'moneda' ? 'z-[200]' : 'z-20'}`}>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">
                   {t.monedaAgregar}
                 </label>
-                <select
-                  value={monedaPrincipal}
-                  onChange={(e) => agregarMoneda(e.target.value)}
-                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                <button
+                  type="button"
+                  onClick={() => setDropAbierto((prev) => (prev === 'moneda' ? null : 'moneda'))}
+                  className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-2xl px-4 py-2.5 text-sm font-bold text-white flex items-center justify-between cursor-pointer"
                 >
-                  {MONEDAS_DISPONIBLES.map((m) => (
-                    <option key={m.codigo} value={m.codigo}>
-                      {m.codigo} — {m.nombre}
-                    </option>
-                  ))}
-                </select>
+                  <span>
+                    {monedaPrincipal} — {monedaPrincipalInfo?.nombre || monedaPrincipal}
+                  </span>
+                  <ChevronDown className="w-4 h-4 text-gray-400" />
+                </button>
+                {dropAbierto === 'moneda' && (
+                  <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210] max-h-56 overflow-y-auto">
+                    {MONEDAS_DISPONIBLES.map((m) => (
+                      <button
+                        key={m.codigo}
+                        type="button"
+                        onClick={() => {
+                          agregarMoneda(m.codigo);
+                          setMonedaPrincipal(m.codigo);
+                          setDropAbierto(null);
+                        }}
+                        className={`w-full px-4 py-2 text-left text-xs font-extrabold hover:bg-white/5 cursor-pointer ${
+                          monedaPrincipal === m.codigo ? 'text-[#D4EE36]' : 'text-white'
+                        }`}
+                      >
+                        {m.codigo} — {m.nombre}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -854,7 +938,6 @@ export default function ModalAjustesEstudio({
               <Layers className="w-4 h-4 text-[#EAB308]" /> {t.s4}
             </h3>
 
-            {/* Etapas */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-white">{t.etapasTitulo}</span>
@@ -914,7 +997,6 @@ export default function ModalAjustesEstudio({
               </div>
             </div>
 
-            {/* Tipologías */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Building2 className="w-3.5 h-3.5 text-[#EAB308]" /> {t.tipologiasTitulo}
@@ -964,7 +1046,6 @@ export default function ModalAjustesEstudio({
               </div>
             </div>
 
-            {/* Formas de Pago Acordadas (Órdenes de Compra) */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1052,12 +1133,11 @@ export default function ModalAjustesEstudio({
             </div>
           </section>
 
-          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA (SOLO TITULAR) */}
+          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA */}
           {esTitularSesion && (
             <section className="space-y-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
-                <KeyRound className="w-4 h-4 text-[#EAB308]" /> 6. Seguridad de Finanzas (PIN) y
-                Facturación Electrónica
+                <KeyRound className="w-4 h-4 text-[#EAB308]" /> 6. Seguridad de Finanzas (PIN) y Facturación Electrónica
               </h3>
 
               <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-4">
