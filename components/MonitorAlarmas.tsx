@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { determinarRolB2B } from '@/components/AuthGate';
 import {
   Bell,
   X,
@@ -212,7 +213,7 @@ export default function MonitorAlarmas() {
       navigator.vibrate(0);
     }
     if (nuevaCompulsaAlertaRef.current?.id) {
-      localStorage.setItem(`compulsa_silenciada_${nuevaCompulsaAlertaRef.current.id}`, '1');
+      sessionStorage.setItem(`compulsa_silenciada_${nuevaCompulsaAlertaRef.current.id}`, '1');
     }
     setNuevaCompulsaAlerta(null);
   };
@@ -226,7 +227,7 @@ export default function MonitorAlarmas() {
       navigator.vibrate(0);
     }
     if (alertaEmpresaB2BRef.current?.id) {
-      localStorage.setItem(alertaEmpresaB2BRef.current.id, '1');
+      sessionStorage.setItem(alertaEmpresaB2BRef.current.id, '1');
     }
     setAlertaEmpresaB2B(null);
   };
@@ -234,7 +235,7 @@ export default function MonitorAlarmas() {
   const dispararAlarmaContinuaCompulsa = (sol: any) => {
     if (!sol?.id) return;
     const keySilenciada = `compulsa_silenciada_${sol.id}`;
-    if (localStorage.getItem(keySilenciada) || idsNotificadosRef.current.has(keySilenciada)) return;
+    if (sessionStorage.getItem(keySilenciada) || idsNotificadosRef.current.has(keySilenciada)) return;
     idsNotificadosRef.current.add(keySilenciada);
 
     setNuevaCompulsaAlerta(sol);
@@ -275,7 +276,7 @@ export default function MonitorAlarmas() {
     solicitudId: string,
     aclaracionId?: string
   ) => {
-    if (localStorage.getItem(uniqueKey) || idsNotificadosRef.current.has(uniqueKey)) return;
+    if (sessionStorage.getItem(uniqueKey) || idsNotificadosRef.current.has(uniqueKey)) return;
     idsNotificadosRef.current.add(uniqueKey);
 
     setAlertaEmpresaB2B({ id: uniqueKey, tipo, titulo, detalle, solicitudId, aclaracionId });
@@ -358,8 +359,11 @@ export default function MonitorAlarmas() {
         const user = saved ? JSON.parse(saved) : null;
         if (!user) return;
 
+        // Resolver el rol real usando determinarRolB2B para que nunca falle por sesiones antiguas
+        const rolDetectado = user.rol_b2b || determinarRolB2B(user.email, user.tipo_acceso);
+
         // 1. COMERCIO: avisar cuando entra un pedido de cotización abierto
-        if (user.rol_b2b === 'comercio') {
+        if (rolDetectado === 'comercio') {
           const { data: abiertas } = await supabase
             .from('solicitudes_cotizacion')
             .select('*')
@@ -368,7 +372,7 @@ export default function MonitorAlarmas() {
             .limit(5);
 
           for (const sol of abiertas || []) {
-            if (!localStorage.getItem(`compulsa_silenciada_${sol.id}`)) {
+            if (!sessionStorage.getItem(`compulsa_silenciada_${sol.id}`)) {
               dispararAlarmaContinuaCompulsa(sol);
               break;
             }
@@ -384,7 +388,7 @@ export default function MonitorAlarmas() {
           .limit(10);
 
         const filtradas = (misSols || []).filter((s: any) => {
-          if (user.rol_b2b === 'super_admin') return true;
+          if (rolDetectado === 'super_admin') return true;
           if (user.empresa_id && s.empresa_constructora_id) {
             return String(s.empresa_constructora_id) === String(user.empresa_id);
           }
