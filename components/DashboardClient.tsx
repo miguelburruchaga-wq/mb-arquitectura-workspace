@@ -41,12 +41,12 @@ const ETAPAS_ORDEN = [
 ];
 
 export default function DashboardClient({
-  proyectos = [],
-  tareas = [],
-  movimientos = [],
-  visitas = [],
-  clientes = [],
-  equipo = [],
+  proyectos: proyectosServer = [],
+  tareas: tareasServer = [],
+  movimientos: movimientosServer = [],
+  visitas: visitasServer = [],
+  clientes: clientesServer = [],
+  equipo: equipoServer = [],
 }: {
   proyectos: any[];
   tareas: any[];
@@ -58,10 +58,17 @@ export default function DashboardClient({
   const router = useRouter();
   const { idioma, tr } = usePreferencias();
 
+  const [proyectos, setProyectos] = useState<any[]>(proyectosServer);
+  const [tareas, setTareas] = useState<any[]>(tareasServer);
+  const [movimientos, setMovimientos] = useState<any[]>(movimientosServer);
+  const [visitas, setVisitas] = useState<any[]>(visitasServer);
+  const [clientes, setClientes] = useState<any[]>(clientesServer);
+  const [equipo, setEquipo] = useState<any[]>(equipoServer);
+
   const [mostrarBanner, setMostrarBanner] = useState(true);
-  const [nombreEstudio, setNombreEstudio] = useState('MB Arquitectura SA');
-  const [titularEstudio, setTitularEstudio] = useState('Alejandro Fego');
-  const [subtituloEstudio, setSubtituloEstudio] = useState('ARQUITECTO · DISEÑADOR · ARGENTINA');
+  const [nombreEstudio, setNombreEstudio] = useState('ObraClick');
+  const [titularEstudio, setTitularEstudio] = useState('Titular');
+  const [subtituloEstudio, setSubtituloEstudio] = useState('ARQUITECTURA · CONSTRUCCIÓN · GESTIÓN');
   const [modalBanner, setModalBanner] = useState(false);
   const [apariencia, setApariencia] = useState<AparienciaEstudio>({
     portadaUrl: PORTADA_DEFAULT,
@@ -84,29 +91,47 @@ export default function DashboardClient({
   const [tareaEditando, setTareaEditando] = useState<any | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
+  const recargarDatosAisladosEmpresa = async () => {
+    const [resProy, resTar, resMov, resVis, resCli, resEq] = await Promise.all([
+      supabase.from('proyectos').select('*').order('created_at', { ascending: false }),
+      supabase.from('tareas').select('*').order('created_at', { ascending: false }),
+      supabase.from('movimientos').select('*').order('fecha', { ascending: false }),
+      supabase.from('visitas').select('*').order('fecha', { ascending: true }),
+      supabase.from('clientes').select('*').order('created_at', { ascending: false }),
+      supabase.from('equipo').select('*'),
+    ]);
+
+    if (Array.isArray(resProy.data)) setProyectos(resProy.data);
+    if (Array.isArray(resTar.data)) setTareas(resTar.data);
+    if (Array.isArray(resMov.data)) setMovimientos(resMov.data);
+    if (Array.isArray(resVis.data)) setVisitas(resVis.data);
+    if (Array.isArray(resCli.data)) setClientes(resCli.data);
+    if (Array.isArray(resEq.data)) setEquipo(resEq.data);
+  };
+
   const cargarAjustesLocales = () => {
     try {
-      const savedNote = localStorage.getItem('mb_notas_rapidas');
-      if (savedNote) setNotaRapida(savedNote);
+      const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+
+      const savedNote = localStorage.getItem(`mb_notas_rapidas_${sesion?.empresa_id || 'default'}`);
+      if (savedNote !== null) setNotaRapida(savedNote);
 
       const ajustesRaw = localStorage.getItem('mb_ajustes_estudio');
       const ajustes = ajustesRaw ? JSON.parse(ajustesRaw) : null;
 
-      if (ajustes?.nombreEstudio) {
+      if (sesion?.empresa_nombre && sesion.rol_b2b !== 'super_admin') {
+        setNombreEstudio(sesion.empresa_nombre);
+      } else if (ajustes?.nombreEstudio) {
         setNombreEstudio(ajustes.nombreEstudio);
       } else {
-        const savedNombre = localStorage.getItem('mb_estudio_nombre');
-        if (savedNombre) setNombreEstudio(savedNombre);
+        setNombreEstudio('MB Arquitectura SA');
       }
 
-      if (ajustes?.titular) {
+      if (sesion?.nombre) {
+        setTitularEstudio(sesion.nombre);
+      } else if (ajustes?.titular) {
         setTitularEstudio(ajustes.titular);
-      } else {
-        const sesionRaw = localStorage.getItem('mb_sesion_usuario');
-        if (sesionRaw) {
-          const sesion = JSON.parse(sesionRaw);
-          if (sesion?.nombre) setTitularEstudio(sesion.nombre);
-        }
       }
 
       const savedSub = localStorage.getItem('mb_estudio_sub');
@@ -123,6 +148,7 @@ export default function DashboardClient({
 
   useEffect(() => {
     cargarAjustesLocales();
+    recargarDatosAisladosEmpresa();
     window.addEventListener('mb_ajustes_actualizados', cargarAjustesLocales);
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', cargarAjustesLocales);
@@ -137,7 +163,9 @@ export default function DashboardClient({
   const actualizarNota = (texto: string) => {
     setNotaRapida(texto);
     try {
-      localStorage.setItem('mb_notas_rapidas', texto);
+      const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+      localStorage.setItem(`mb_notas_rapidas_${sesion?.empresa_id || 'default'}`, texto);
     } catch {
       // Silencioso
     }
@@ -153,7 +181,7 @@ export default function DashboardClient({
         .update({ portada_url: String(reader.result || '') })
         .eq('id', proyectoId);
       mostrarToast('Portada del proyecto actualizada');
-      router.refresh();
+      recargarDatosAisladosEmpresa();
     };
     reader.readAsDataURL(file);
   };
@@ -170,7 +198,7 @@ export default function DashboardClient({
     const nuevo = est === 'finalizado' || est === 'completada' ? 'Por Realizar' : 'Finalizado';
     await supabase.from('tareas').update({ estado: nuevo }).eq('id', t.id);
     mostrarToast(`Tarea marcada como ${nuevo}`);
-    router.refresh();
+    recargarDatosAisladosEmpresa();
   };
 
   const convertirNotaEnTarea = async () => {
@@ -194,7 +222,7 @@ export default function DashboardClient({
     if (!error) {
       actualizarNota('');
       mostrarToast('Nota convertida en tarea');
-      router.refresh();
+      recargarDatosAisladosEmpresa();
     } else {
       alert('Error al convertir nota: ' + error.message);
     }
@@ -230,7 +258,6 @@ export default function DashboardClient({
     return { obra, diseno, presupuesto, total, pctObra, pctDiseno, pctPresupuesto };
   }, [proyectosActivos]);
 
-  // Superficie y avance agrupado por etapa
   const avancePorEtapa = useMemo(() => {
     const grupos = ETAPAS_ORDEN.map((etapa) => {
       const items = proyectosActivos.filter((p) => {
@@ -282,7 +309,6 @@ export default function DashboardClient({
     };
   }, [tareas]);
 
-  // Métricas Financieras + Tendencia últimos 6 meses
   const finanzasResumen = useMemo(() => {
     let ingresos = 0;
     let pendientes = 0;
@@ -398,6 +424,12 @@ export default function DashboardClient({
   };
 
   const primerNombreTitular = titularEstudio.split(' ')[0] || titularEstudio;
+  const inicialesEmpresa = nombreEstudio
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <div className="min-h-screen bg-[#121212] text-white p-4 sm:p-8 font-sans space-y-6">
@@ -440,7 +472,7 @@ export default function DashboardClient({
                 />
               ) : (
                 <div className="w-12 h-12 rounded-xl bg-white text-black font-black text-base flex items-center justify-center shadow-lg border-2 border-[#D4EE36] flex-shrink-0">
-                  MB
+                  {inicialesEmpresa || 'OC'}
                 </div>
               )}
               <div>
@@ -481,9 +513,7 @@ export default function DashboardClient({
                   type="button"
                   onClick={() => setMoneda(m)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
-                    moneda === m
-                      ? 'bg-[#D4EE36] text-black'
-                      : 'text-gray-400 hover:text-white'
+                    moneda === m ? 'bg-[#D4EE36] text-black' : 'text-gray-400 hover:text-white'
                   }`}
                 >
                   {m}
@@ -512,7 +542,7 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* 4 TARJETAS KPI (2x2 EN MÓVIL, 4 COLUMNAS EN DESKTOP) */}
+        {/* 4 TARJETAS KPI */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <Link
             href="/proyectos"
@@ -592,68 +622,79 @@ export default function DashboardClient({
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            {proyectosActivos.map((p) => (
-              <div
-                key={p.id}
-                className="bg-[#121212] border border-gray-800 hover:border-gray-700 rounded-2xl overflow-hidden shadow-lg flex flex-col justify-between transition-colors"
-              >
-                <div>
-                  <div
-                    className="h-32 bg-cover bg-center relative"
-                    style={{
-                      backgroundImage: p.portada_url
-                        ? `url(${p.portada_url})`
-                        : 'linear-gradient(135deg, #27272a 0%, #18181b 100%)',
-                    }}
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
-
-                    <label className="absolute top-2.5 right-2.5 bg-black/70 hover:bg-black border border-gray-700 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer">
-                      <ImageIcon className="w-3 h-3 text-[#D4EE36]" /> {tr('portada')}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => cambiarPortadaProyecto(p.id, e)}
-                        className="hidden"
-                      />
-                    </label>
-
-                    <span className="absolute bottom-2.5 left-2.5 bg-[#D4EE36] text-black px-2 py-0.5 rounded text-[10px] font-extrabold">
-                      {p.codigo}
-                    </span>
-                  </div>
-
-                  <div className="p-4">
-                    <span className="inline-block px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-700/50 text-cyan-300 text-[10px] font-semibold mb-2">
-                      {p.estado || tr('enDiseno')}
-                    </span>
-                    <h3 className="text-sm font-extrabold text-white">{p.nombre}</h3>
-                    <div className="text-xs text-gray-300 mt-1">
-                      {p.cliente_nombre || obtenerNombreCliente(p.cliente_id)}
-                    </div>
-                    <div className="text-[11px] text-gray-500 mt-0.5">
-                      {p.responsable || '—'}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="px-4 py-3 border-t border-gray-800/80 flex justify-between items-center text-[11px]">
-                  <span className="text-gray-400 truncate">
-                    <strong className="text-white">
-                      {p.etapa_actual || p.etapa || 'Relevamiento y Concepto'}
-                    </strong>
-                  </span>
-                  <Link
-                    href={`/proyectos/${encodeURIComponent(p.codigo)}`}
-                    className="w-6 h-6 rounded-full bg-[#1A1A1A] hover:bg-[#D4EE36] text-gray-300 hover:text-black flex items-center justify-center transition-colors flex-shrink-0"
-                  >
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
+          {proyectosActivos.length === 0 ? (
+            <div className="py-10 text-center space-y-2 border border-dashed border-gray-800 rounded-xl">
+              <div className="text-sm font-bold text-white">
+                Todavía no hay proyectos cargados en {nombreEstudio}
               </div>
-            ))}
-          </div>
+              <p className="text-xs text-gray-400">
+                Creá tu primer proyecto desde el botón &ldquo;+ Nuevo proyecto&rdquo; para comenzar.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+              {proyectosActivos.map((p) => (
+                <div
+                  key={p.id}
+                  className="bg-[#121212] border border-gray-800 hover:border-gray-700 rounded-2xl overflow-hidden shadow-lg flex flex-col justify-between transition-colors"
+                >
+                  <div>
+                    <div
+                      className="h-32 bg-cover bg-center relative"
+                      style={{
+                        backgroundImage: p.portada_url
+                          ? `url(${p.portada_url})`
+                          : 'linear-gradient(135deg, #27272a 0%, #18181b 100%)',
+                      }}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
+
+                      <label className="absolute top-2.5 right-2.5 bg-black/70 hover:bg-black border border-gray-700 text-white px-2.5 py-1 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer">
+                        <ImageIcon className="w-3 h-3 text-[#D4EE36]" /> {tr('portada')}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => cambiarPortadaProyecto(p.id, e)}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <span className="absolute bottom-2.5 left-2.5 bg-[#D4EE36] text-black px-2 py-0.5 rounded text-[10px] font-extrabold">
+                        {p.codigo}
+                      </span>
+                    </div>
+
+                    <div className="p-4">
+                      <span className="inline-block px-2 py-0.5 rounded bg-cyan-950/70 border border-cyan-700/50 text-cyan-300 text-[10px] font-semibold mb-2">
+                        {p.estado || tr('enDiseno')}
+                      </span>
+                      <h3 className="text-sm font-extrabold text-white">{p.nombre}</h3>
+                      <div className="text-xs text-gray-300 mt-1">
+                        {p.cliente_nombre || obtenerNombreCliente(p.cliente_id)}
+                      </div>
+                      <div className="text-[11px] text-gray-500 mt-0.5">
+                        {p.responsable || '—'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-4 py-3 border-t border-gray-800/80 flex justify-between items-center text-[11px]">
+                    <span className="text-gray-400 truncate">
+                      <strong className="text-white">
+                        {p.etapa_actual || p.etapa || 'Relevamiento y Concepto'}
+                      </strong>
+                    </span>
+                    <Link
+                      href={`/proyectos/${encodeURIComponent(p.codigo)}`}
+                      className="w-6 h-6 rounded-full bg-[#1A1A1A] hover:bg-[#D4EE36] text-gray-300 hover:text-black flex items-center justify-center transition-colors flex-shrink-0"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* NOTAS RÁPIDAS Y RECORDATORIOS */}
@@ -685,9 +726,8 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 3. BALANCE FINANCIERO Y EVOLUCIÓN + DISTRIBUCIÓN DE PROYECTOS + AGENDA Y TAREAS */}
+      {/* 3. BALANCE FINANCIERO Y EVOLUCIÓN + DISTRIBUCIÓN + AGENDA */}
       <div className="space-y-6">
-        {/* BALANCE FINANCIERO Y EVOLUCIÓN */}
         <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -704,7 +744,6 @@ export default function DashboardClient({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-            {/* TENDENCIA ÚLTIMOS 6 MESES */}
             <div className="lg:col-span-7 bg-[#141414] border border-gray-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
@@ -771,7 +810,6 @@ export default function DashboardClient({
               )}
             </div>
 
-            {/* COMPARATIVA GENERAL */}
             <div className="lg:col-span-5 bg-[#141414] border border-gray-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
               <div className="flex justify-between items-center mb-3">
                 <span className="text-xs font-bold text-white">Comparativa general</span>
@@ -844,9 +882,7 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* DISTRIBUCIÓN DE PROYECTOS + SUPERFICIE Y AVANCE POR ETAPA */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* DISTRIBUCIÓN DE PROYECTOS */}
           <div className="lg:col-span-6 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center mb-5">
@@ -972,7 +1008,6 @@ export default function DashboardClient({
             </div>
           </div>
 
-          {/* SUPERFICIE Y AVANCE POR ETAPA */}
           <div className="lg:col-span-6 bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center mb-5">
@@ -1037,9 +1072,7 @@ export default function DashboardClient({
           </div>
         </div>
 
-        {/* AGENDA DE LA SEMANA + TAREAS PENDIENTES */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* AGENDA DE LA SEMANA */}
           <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-start gap-2 mb-4">
@@ -1139,7 +1172,6 @@ export default function DashboardClient({
             </Link>
           </div>
 
-          {/* TAREAS PENDIENTES */}
           <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center mb-4">
@@ -1165,7 +1197,6 @@ export default function DashboardClient({
                     const hoyIso = new Date().toISOString().split('T')[0];
                     const atrasada =
                       t.fecha_vencimiento && String(t.fecha_vencimiento).split('T')[0] < hoyIso;
-
                     return (
                       <div
                         key={t.id}
@@ -1236,7 +1267,7 @@ export default function DashboardClient({
           <ShieldCheck className="w-4 h-4 text-[#D4EE36]" /> {tr('bovedaPrivada')}
         </span>
         <span>
-          App creada por <strong className="text-[#D4EE36]">Alejandro Fego</strong>
+          ObraClick · Creado por <strong className="text-[#D4EE36]">Alejandro Fego</strong>
         </span>
       </div>
 
@@ -1270,7 +1301,7 @@ export default function DashboardClient({
         }}
         onGuardado={(msg) => {
           mostrarToast(msg);
-          router.refresh();
+          recargarDatosAisladosEmpresa();
         }}
         tareaEditando={tareaEditando}
         proyectos={proyectos}

@@ -26,9 +26,11 @@ export default function Topbar() {
     id?: string | number;
     nombre: string;
     rol_sistema?: string;
+    rol_b2b?: string;
+    empresa_id?: string | null;
     foto_url?: string;
   }>({
-    nombre: 'Alejandro Fego',
+    nombre: 'Usuario',
     rol_sistema: 'Titular',
   });
 
@@ -37,9 +39,11 @@ export default function Topbar() {
       id?: string | number;
       nombre: string;
       rol_sistema?: string;
+      rol_b2b?: string;
+      empresa_id?: string | null;
       foto_url?: string;
     } = {
-      nombre: 'Alejandro Fego',
+      nombre: 'Usuario',
       rol_sistema: 'Titular',
     };
 
@@ -67,7 +71,9 @@ export default function Topbar() {
       },
     ]);
 
-    const canalPresencia = supabase.channel('mb_workspace_presencia', {
+    // Canal de presencia privado por empresa (ninguna empresa ve conectados de otra)
+    const salaEmpresa = usuarioActual.empresa_id || usuarioActual.rol_b2b || 'principal';
+    const canalPresencia = supabase.channel(`obraclick_presencia_${salaEmpresa}`, {
       config: {
         presence: {
           key: clavePropia,
@@ -200,7 +206,7 @@ export default function Topbar() {
         </button>
 
         <span className="hidden md:inline-block bg-[#2B2410] border border-[#EAB308]/50 text-[#EAB308] rounded-full px-3 py-1.5 text-xs font-extrabold">
-          {usuario.rol_sistema || tr('titular')}
+          {usuario.rol_b2b === 'super_admin' ? 'Master' : usuario.rol_sistema || tr('titular')}
         </span>
 
         {/* NOTIFICACIONES */}
@@ -209,7 +215,7 @@ export default function Topbar() {
         {/* INSTRUCTIVO INTERACTIVO CONTEXTUAL */}
         <InstructivoGuiado tr={tr} />
 
-        {/* AVATARES EN VIVO */}
+        {/* AVATARES EN VIVO (SOLO DE LA EMPRESA ACTUAL) */}
         <div className="flex items-center -space-x-1.5 pl-0.5">
           {conectadosEnVivo.map((m) => {
             const ini = String(m.nombre || '?')
