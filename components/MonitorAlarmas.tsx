@@ -13,75 +13,38 @@ import {
   MessageSquare,
 } from 'lucide-react';
 
-// Instancia única de AudioContext desbloqueada con la interacción del usuario
-let audioCtxGlobal: AudioContext | null = null;
-
-function obtenerAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-  if (!AudioCtx) return null;
-  if (!audioCtxGlobal) {
-    audioCtxGlobal = new AudioCtx();
-  }
-  if (audioCtxGlobal.state === 'suspended') {
-    audioCtxGlobal.resume().catch(() => {});
-  }
-  return audioCtxGlobal;
-}
-
-function reproducirSirenaAlarma(volumenPct = 85, esAlarmaFuerte = true) {
+// Exactamente el mismo sonido de 3 tonos de la alarma de visitas
+function reproducirSonidoAlarmaVisita(volumenPct = 100) {
   try {
     if (volumenPct <= 0) return;
-    const ctx = obtenerAudioContext();
-    if (!ctx) return;
-
-    const gananciaMax = Math.min(0.95, Math.max(0.05, (volumenPct / 100) * 0.75));
-    const ahora = ctx.currentTime;
-
-    if (esAlarmaFuerte) {
-      // Patrón de sirena de alarma de 4 pulsos bien audibles
-      const secuencia = [
-        { freq: 960, inicio: 0.0, dur: 0.16 },
-        { freq: 1280, inicio: 0.18, dur: 0.16 },
-        { freq: 960, inicio: 0.36, dur: 0.16 },
-        { freq: 1440, inicio: 0.54, dur: 0.28 },
-      ];
-
-      secuencia.forEach((paso) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(paso.freq, ahora + paso.inicio);
-
-        gain.gain.setValueAtTime(0.001, ahora + paso.inicio);
-        gain.gain.exponentialRampToValueAtTime(gananciaMax, ahora + paso.inicio + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, ahora + paso.inicio + paso.dur);
-
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-
-        osc.start(ahora + paso.inicio);
-        osc.stop(ahora + paso.inicio + paso.dur + 0.01);
-      });
-    } else {
-      const notas = [880, 1108.73, 1318.51];
-      notas.forEach((frecuencia, i) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(frecuencia, ahora + i * 0.16);
-        gain.gain.setValueAtTime(0.001, ahora + i * 0.16);
-        gain.gain.exponentialRampToValueAtTime(gananciaMax * 0.6, ahora + i * 0.16 + 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.001, ahora + i * 0.16 + 0.32);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ahora + i * 0.16);
-        osc.stop(ahora + i * 0.16 + 0.34);
-      });
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
     }
+
+    const ganancia = Math.min(0.8, Math.max(0.05, (volumenPct / 100) * 0.35));
+    const notas = [880, 1108.73, 1318.51];
+    notas.forEach((frecuencia, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(frecuencia, ctx.currentTime + i * 0.18);
+
+      gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.18);
+      gain.gain.exponentialRampToValueAtTime(ganancia, ctx.currentTime + i * 0.18 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.18 + 0.35);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(ctx.currentTime + i * 0.18);
+      osc.stop(ctx.currentTime + i * 0.18 + 0.36);
+    });
   } catch {
-    // Silencioso
+    // Silencioso si el navegador bloqueó el audio antes de interacción
   }
 }
 
@@ -96,7 +59,7 @@ function mostrarNotificacionNativa(titulo: string, cuerpo: string, tag: string) 
     tag,
     renotify: true,
     requireInteraction: true,
-    vibrate: [500, 200, 500, 200, 700],
+    vibrate: [400, 200, 400, 200, 600],
   };
 
   if ('serviceWorker' in navigator) {
@@ -119,15 +82,15 @@ export default function MonitorAlarmas() {
     detalle: string;
   } | null>(null);
 
-  // Control de sonido y volumen de alarma para Comercios
   const [esComercioActivo, setEsComercioActivo] = useState(false);
   const [sonidoHabilitado, setSonidoHabilitado] = useState(true);
-  const [volumenAlarma, setVolumenAlarma] = useState(85);
+  const [volumenAlarma, setVolumenAlarma] = useState(100);
   const [panelVolumenAbierto, setPanelVolumenAbierto] = useState(false);
 
   const sonidoHabilitadoRef = useRef(true);
-  const volumenAlarmaRef = useRef(85);
+  const volumenAlarmaRef = useRef(100);
   const alertaActivaRef = useRef<any | null>(null);
+  const nuevaCompulsaAlertaRef = useRef<any | null>(null);
   const intervaloSonidoRef = useRef<NodeJS.Timeout | null>(null);
   const intervaloAlarmaCompulsaRef = useRef<NodeJS.Timeout | null>(null);
   const idsNotificadosRef = useRef<Set<string>>(new Set());
@@ -137,6 +100,10 @@ export default function MonitorAlarmas() {
   }, [alertaActiva]);
 
   useEffect(() => {
+    nuevaCompulsaAlertaRef.current = nuevaCompulsaAlerta;
+  }, [nuevaCompulsaAlerta]);
+
+  useEffect(() => {
     sonidoHabilitadoRef.current = sonidoHabilitado;
   }, [sonidoHabilitado]);
 
@@ -144,7 +111,6 @@ export default function MonitorAlarmas() {
     volumenAlarmaRef.current = volumenAlarma;
   }, [volumenAlarma]);
 
-  // Cargar preferencias de volumen y desbloquear AudioContext en el primer clic
   useEffect(() => {
     try {
       const savedSonido = localStorage.getItem('obraclick_alarma_sonido');
@@ -157,18 +123,21 @@ export default function MonitorAlarmas() {
       setEsComercioActivo(user?.rol_b2b === 'comercio');
     } catch {}
 
-    const desbloquearAudio = () => {
-      obtenerAudioContext();
+    const pedirPermiso = () => {
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => {});
       }
+      // Si hay una alarma activa en pantalla esperando interacción del navegador, disparar el sonido ya
+      if (nuevaCompulsaAlertaRef.current && sonidoHabilitadoRef.current) {
+        reproducirSonidoAlarmaVisita(volumenAlarmaRef.current);
+      }
     };
 
-    window.addEventListener('pointerdown', desbloquearAudio, { passive: true });
-    window.addEventListener('keydown', desbloquearAudio, { passive: true });
+    window.addEventListener('pointerdown', pedirPermiso, { passive: true });
+    window.addEventListener('keydown', pedirPermiso, { passive: true });
     return () => {
-      window.removeEventListener('pointerdown', desbloquearAudio);
-      window.removeEventListener('keydown', desbloquearAudio);
+      window.removeEventListener('pointerdown', pedirPermiso);
+      window.removeEventListener('keydown', pedirPermiso);
     };
   }, []);
 
@@ -177,12 +146,10 @@ export default function MonitorAlarmas() {
     setSonidoHabilitado(next);
     localStorage.setItem('obraclick_alarma_sonido', next ? '1' : '0');
     if (next) {
-      reproducirSirenaAlarma(volumenAlarma, true);
-    } else {
-      if (intervaloAlarmaCompulsaRef.current) {
-        clearInterval(intervaloAlarmaCompulsaRef.current);
-        intervaloAlarmaCompulsaRef.current = null;
-      }
+      reproducirSonidoAlarmaVisita(volumenAlarma);
+    } else if (intervaloAlarmaCompulsaRef.current) {
+      clearInterval(intervaloAlarmaCompulsaRef.current);
+      intervaloAlarmaCompulsaRef.current = null;
     }
   };
 
@@ -216,26 +183,26 @@ export default function MonitorAlarmas() {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(0);
     }
-    if (nuevaCompulsaAlerta?.id) {
-      sessionStorage.setItem(`compulsa_vista_${nuevaCompulsaAlerta.id}`, '1');
+    if (nuevaCompulsaAlertaRef.current?.id) {
+      localStorage.setItem(`compulsa_silenciada_${nuevaCompulsaAlertaRef.current.id}`, '1');
     }
     setNuevaCompulsaAlerta(null);
   };
 
   const dispararAlarmaContinuaCompulsa = (sol: any) => {
     if (!sol?.id) return;
-    const keyVista = `compulsa_vista_${sol.id}`;
-    if (sessionStorage.getItem(keyVista) || idsNotificadosRef.current.has(keyVista)) return;
-    idsNotificadosRef.current.add(keyVista);
+    const keySilenciada = `compulsa_silenciada_${sol.id}`;
+    if (localStorage.getItem(keySilenciada) || idsNotificadosRef.current.has(keySilenciada)) return;
+    idsNotificadosRef.current.add(keySilenciada);
 
     setNuevaCompulsaAlerta(sol);
     window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
 
     if (sonidoHabilitadoRef.current && volumenAlarmaRef.current > 0) {
-      reproducirSirenaAlarma(volumenAlarmaRef.current, true);
+      reproducirSonidoAlarmaVisita(volumenAlarmaRef.current);
     }
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate([500, 200, 500, 200, 700]);
+      navigator.vibrate([400, 200, 400, 200, 600]);
     }
 
     if (intervaloAlarmaCompulsaRef.current) {
@@ -243,12 +210,12 @@ export default function MonitorAlarmas() {
     }
     intervaloAlarmaCompulsaRef.current = setInterval(() => {
       if (sonidoHabilitadoRef.current && volumenAlarmaRef.current > 0) {
-        reproducirSirenaAlarma(volumenAlarmaRef.current, true);
+        reproducirSonidoAlarmaVisita(volumenAlarmaRef.current);
       }
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate([500, 200, 500]);
+        navigator.vibrate([400, 200, 400]);
       }
-    }, 1800);
+    }, 2200);
 
     const cantItems = Array.isArray(sol.items) ? sol.items.length : 0;
     mostrarNotificacionNativa(
@@ -264,14 +231,14 @@ export default function MonitorAlarmas() {
     titulo: string,
     detalle: string
   ) => {
-    if (sessionStorage.getItem(uniqueKey) || idsNotificadosRef.current.has(uniqueKey)) return;
+    if (localStorage.getItem(uniqueKey) || idsNotificadosRef.current.has(uniqueKey)) return;
     idsNotificadosRef.current.add(uniqueKey);
-    sessionStorage.setItem(uniqueKey, '1');
+    localStorage.setItem(uniqueKey, '1');
 
     setAlertaEmpresaB2B({ id: uniqueKey, tipo, titulo, detalle });
     window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
 
-    reproducirSirenaAlarma(85, true);
+    reproducirSonidoAlarmaVisita(100);
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate([400, 150, 400]);
     }
@@ -311,6 +278,7 @@ export default function MonitorAlarmas() {
 
         setEsComercioActivo(user.rol_b2b === 'comercio');
 
+        // 1. COMERCIO: buscar pedidos abiertos no silenciados
         if (user.rol_b2b === 'comercio') {
           const { data: abiertas } = await supabase
             .from('solicitudes_cotizacion')
@@ -320,7 +288,7 @@ export default function MonitorAlarmas() {
             .limit(5);
 
           for (const sol of abiertas || []) {
-            if (!sessionStorage.getItem(`compulsa_vista_${sol.id}`)) {
+            if (!localStorage.getItem(`compulsa_silenciada_${sol.id}`)) {
               dispararAlarmaContinuaCompulsa(sol);
               break;
             }
@@ -328,6 +296,7 @@ export default function MonitorAlarmas() {
           return;
         }
 
+        // 2. EMPRESA / CONSTRUCTORA / SUPER ADMIN: detectar nuevas consultas o cotizaciones
         const { data: misSols } = await supabase
           .from('solicitudes_cotizacion')
           .select('*')
@@ -415,6 +384,7 @@ export default function MonitorAlarmas() {
     };
   }, []);
 
+  // Monitor de alarmas de Agenda
   useEffect(() => {
     const chequearAlarmas = async () => {
       const { data: visitas } = await supabase
@@ -447,7 +417,7 @@ export default function MonitorAlarmas() {
           localStorage.setItem(key, '1');
           setAlertaActiva(v);
 
-          reproducirSirenaAlarma(75, false);
+          reproducirSonidoAlarmaVisita(100);
           let repeticiones = 0;
           detenerSonido();
           intervaloSonidoRef.current = setInterval(() => {
@@ -456,7 +426,7 @@ export default function MonitorAlarmas() {
               detenerSonido();
               return;
             }
-            reproducirSirenaAlarma(75, false);
+            reproducirSonidoAlarmaVisita(100);
           }, 4000);
 
           mostrarNotificacionNativa(
@@ -525,7 +495,7 @@ export default function MonitorAlarmas() {
                 />
                 <button
                   type="button"
-                  onClick={() => reproducirSirenaAlarma(volumenAlarma || 85, true)}
+                  onClick={() => reproducirSonidoAlarmaVisita(volumenAlarma || 100)}
                   className="px-2 py-0.5 rounded bg-[#D4EE36] text-black text-[10px] font-extrabold cursor-pointer"
                 >
                   Probar
