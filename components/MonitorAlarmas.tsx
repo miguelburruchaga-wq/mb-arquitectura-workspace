@@ -14,10 +14,16 @@ import {
   MessageSquare,
 } from 'lucide-react';
 
-export type TipoTonoAlarma = 'sirena' | 'campana' | 'triple' | 'industrial';
+export type TipoTonoAlarma =
+  | 'cristal'
+  | 'marimba'
+  | 'campana'
+  | 'radar'
+  | 'chime'
+  | 'urgente';
 
 let audioCtxGlobal: AudioContext | null = null;
-let wavUrlGlobal: string | null = null;
+const wavCachePorTono: Partial<Record<TipoTonoAlarma, string>> = {};
 
 function obtenerAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -32,14 +38,54 @@ function obtenerAudioContext(): AudioContext | null {
   return audioCtxGlobal;
 }
 
-// Genera un archivo WAV real en memoria para reproducir con HTML5 <audio> (funciona incluso en pestañas en segundo plano)
-function obtenerWavAlarmaUrl(): string {
-  if (wavUrlGlobal) return wavUrlGlobal;
+interface NotaSinte {
+  freq: number;
+  inicio: number;
+  dur: number;
+  armonico2?: number;
+  armonico3?: number;
+}
+
+const PARTITURAS_TONOS: Record<TipoTonoAlarma, NotaSinte[]> = {
+  cristal: [
+    { freq: 1046.5, inicio: 0.0, dur: 0.35, armonico2: 2093.0 },
+    { freq: 1318.51, inicio: 0.11, dur: 0.4, armonico2: 2637.0 },
+    { freq: 1567.98, inicio: 0.22, dur: 0.55, armonico2: 3135.96 },
+  ],
+  marimba: [
+    { freq: 587.33, inicio: 0.0, dur: 0.24, armonico2: 2349.32 },
+    { freq: 880.0, inicio: 0.16, dur: 0.38, armonico2: 3520.0 },
+  ],
+  campana: [
+    { freq: 987.77, inicio: 0.0, dur: 0.45, armonico2: 1975.53, armonico3: 2963.3 },
+    { freq: 783.99, inicio: 0.32, dur: 0.65, armonico2: 1567.98, armonico3: 2351.97 },
+  ],
+  radar: [
+    { freq: 1174.66, inicio: 0.0, dur: 0.22, armonico2: 2349.32 },
+    { freq: 1174.66, inicio: 0.26, dur: 0.36, armonico2: 2349.32 },
+  ],
+  chime: [
+    { freq: 880.0, inicio: 0.0, dur: 0.3, armonico2: 1760.0 },
+    { freq: 1108.73, inicio: 0.14, dur: 0.32, armonico2: 2217.46 },
+    { freq: 1318.51, inicio: 0.28, dur: 0.5, armonico2: 2637.0 },
+  ],
+  urgente: [
+    { freq: 880.0, inicio: 0.0, dur: 0.18, armonico2: 1760.0 },
+    { freq: 1174.66, inicio: 0.2, dur: 0.22, armonico2: 2349.32 },
+    { freq: 880.0, inicio: 0.46, dur: 0.18, armonico2: 1760.0 },
+    { freq: 1318.51, inicio: 0.66, dur: 0.32, armonico2: 2637.0 },
+  ],
+};
+
+// Genera un archivo WAV limpio y armónico según el tono elegido (funciona incluso en pestañas en segundo plano)
+function obtenerWavParaTono(tono: TipoTonoAlarma): string {
+  if (wavCachePorTono[tono]) return wavCachePorTono[tono]!;
   if (typeof window === 'undefined') return '';
 
-  const sampleRate = 22050;
-  const duracionSeg = 0.85;
-  const numSamples = Math.floor(sampleRate * duracionSeg);
+  const notas = PARTITURAS_TONOS[tono] || PARTITURAS_TONOS.cristal;
+  const duracionTotal = Math.max(...notas.map((n) => n.inicio + n.dur)) + 0.05;
+  const sampleRate = 44100;
+  const numSamples = Math.floor(sampleRate * duracionTotal);
   const buffer = new ArrayBuffer(44 + numSamples * 2);
   const view = new DataView(buffer);
 
@@ -63,83 +109,69 @@ function obtenerWavAlarmaUrl(): string {
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / sampleRate;
-    let freq = 0;
-    if (t < 0.16) freq = 980;
-    else if (t >= 0.18 && t < 0.34) freq = 1380;
-    else if (t >= 0.36 && t < 0.52) freq = 980;
-    else if (t >= 0.54 && t < 0.84) freq = 1520;
+    let muestra = 0;
 
-    const muestra = freq > 0 ? Math.sign(Math.sin(2 * Math.PI * freq * t)) * 0.85 : 0;
-    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, muestra)) * 32767, true);
+    for (const n of notas) {
+      if (t >= n.inicio && t <= n.inicio + n.dur) {
+        const dt = t - n.inicio;
+        const ataque = Math.min(1, dt / 0.012);
+        const decaimiento = Math.exp(-dt * (4.8 / n.dur));
+        const env = ataque * decaimiento;
+
+        let onda = Math.sin(2 * Math.PI * n.freq * dt) * 0.72;
+        if (n.armonico2) {
+          onda += Math.sin(2 * Math.PI * n.armonico2 * dt) * 0.22 * Math.exp(-dt * 8);
+        }
+        if (n.armonico3) {
+          onda += Math.sin(2 * Math.PI * n.armonico3 * dt) * 0.1 * Math.exp(-dt * 12);
+        }
+        muestra += onda * env;
+      }
+    }
+
+    const clamped = Math.max(-0.98, Math.min(0.98, muestra));
+    view.setInt16(44 + i * 2, clamped * 32767, true);
   }
 
   const blob = new Blob([buffer], { type: 'audio/wav' });
-  wavUrlGlobal = URL.createObjectURL(blob);
-  return wavUrlGlobal;
+  const url = URL.createObjectURL(blob);
+  wavCachePorTono[tono] = url;
+  return url;
 }
 
 export function reproducirAlarmaPotente(
   volumenPct = 100,
-  tono: TipoTonoAlarma = 'sirena'
+  tono: TipoTonoAlarma = 'cristal'
 ) {
   try {
     if (volumenPct <= 0 || typeof window === 'undefined') return;
     const volNormalizado = Math.min(1.0, Math.max(0.08, volumenPct / 100));
 
-    // 1. Reproducir mediante HTML5 Audio (máxima compatibilidad en pestañas en segundo plano)
-    try {
-      const wavUrl = obtenerWavAlarmaUrl();
-      if (wavUrl) {
-        const audioEl = new Audio(wavUrl);
-        audioEl.volume = volNormalizado;
-        audioEl.play().catch(() => {});
-      }
-    } catch {}
-
-    // 2. Refuerzo con Web Audio API según el tono elegido
-    const ctx = obtenerAudioContext();
-    if (!ctx) return;
-
-    const ahora = ctx.currentTime;
-    const dispararPulso = (
-      freq: number,
-      inicio: number,
-      dur: number,
-      tipoOnda: OscillatorType = 'square'
-    ) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = tipoOnda;
-      osc.frequency.setValueAtTime(freq, ahora + inicio);
-
-      gain.gain.setValueAtTime(0.001, ahora + inicio);
-      gain.gain.exponentialRampToValueAtTime(volNormalizado, ahora + inicio + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.001, ahora + inicio + dur);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ahora + inicio);
-      osc.stop(ahora + inicio + dur + 0.02);
-    };
-
-    if (tono === 'campana') {
-      dispararPulso(1046.5, 0.0, 0.25, 'triangle');
-      dispararPulso(1318.51, 0.22, 0.45, 'triangle');
-      dispararPulso(1567.98, 0.72, 0.45, 'triangle');
-    } else if (tono === 'triple') {
-      dispararPulso(880, 0.0, 0.18, 'square');
-      dispararPulso(1108.73, 0.2, 0.18, 'square');
-      dispararPulso(1318.51, 0.4, 0.35, 'square');
-    } else if (tono === 'industrial') {
-      dispararPulso(620, 0.0, 0.22, 'sawtooth');
-      dispararPulso(930, 0.24, 0.22, 'sawtooth');
-      dispararPulso(620, 0.48, 0.22, 'sawtooth');
-      dispararPulso(930, 0.72, 0.32, 'sawtooth');
-    } else {
-      dispararPulso(980, 0.0, 0.16, 'square');
-      dispararPulso(1380, 0.18, 0.16, 'square');
-      dispararPulso(980, 0.36, 0.16, 'square');
-      dispararPulso(1520, 0.54, 0.32, 'square');
+    // Reproducir el WAV armónico de alta calidad (funciona tanto en primer plano como en segundo plano)
+    const wavUrl = obtenerWavParaTono(tono);
+    if (wavUrl) {
+      const audioEl = new Audio(wavUrl);
+      audioEl.volume = volNormalizado;
+      audioEl.play().catch(() => {
+        // Respaldo con Web Audio API si Audio HTML5 fue bloqueado
+        const ctx = obtenerAudioContext();
+        if (!ctx) return;
+        const notas = PARTITURAS_TONOS[tono] || PARTITURAS_TONOS.cristal;
+        const ahora = ctx.currentTime;
+        notas.forEach((n) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(n.freq, ahora + n.inicio);
+          gain.gain.setValueAtTime(0.001, ahora + n.inicio);
+          gain.gain.linearRampToValueAtTime(volNormalizado * 0.85, ahora + n.inicio + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, ahora + n.inicio + n.dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ahora + n.inicio);
+          osc.stop(ahora + n.inicio + n.dur + 0.02);
+        });
+      });
     }
   } catch {}
 }
@@ -182,7 +214,7 @@ export default function MonitorAlarmas() {
 
   const sonidoHabilitadoRef = useRef(true);
   const volumenAlarmaRef = useRef(100);
-  const tonoAlarmaRef = useRef<TipoTonoAlarma>('sirena');
+  const tonoAlarmaRef = useRef<TipoTonoAlarma>('cristal');
   const alertaActivaRef = useRef<any | null>(null);
   const nuevaCompulsaAlertaRef = useRef<any | null>(null);
   const alertaEmpresaB2BRef = useRef<any | null>(null);
@@ -213,7 +245,11 @@ export default function MonitorAlarmas() {
       volumenAlarmaRef.current = savedVol !== null ? Number(savedVol) : 100;
 
       const savedTono = localStorage.getItem('obraclick_alarma_tono') as TipoTonoAlarma | null;
-      if (savedTono) tonoAlarmaRef.current = savedTono;
+      if (savedTono && PARTITURAS_TONOS[savedTono]) {
+        tonoAlarmaRef.current = savedTono;
+      } else {
+        tonoAlarmaRef.current = 'cristal';
+      }
     } catch {}
   };
 
@@ -222,7 +258,7 @@ export default function MonitorAlarmas() {
 
     const desbloquearAudio = () => {
       obtenerAudioContext();
-      obtenerWavAlarmaUrl();
+      obtenerWavParaTono(tonoAlarmaRef.current);
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => {});
       }
@@ -307,7 +343,7 @@ export default function MonitorAlarmas() {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([500, 200, 500]);
       }
-    }, 1800);
+    }, 2000);
 
     const cantItems = Array.isArray(sol.items) ? sol.items.length : 0;
     mostrarNotificacionNativa(
@@ -348,7 +384,7 @@ export default function MonitorAlarmas() {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([400, 150, 400]);
       }
-    }, 2000);
+    }, 2200);
 
     mostrarNotificacionNativa(titulo, detalle, uniqueKey);
   };
@@ -421,7 +457,6 @@ export default function MonitorAlarmas() {
 
           const lista = abiertas || [];
 
-          // En la primera carga silenciosa al abrir la sesión, registrar los existentes
           if (primeraCargaComercioRef.current) {
             primeraCargaComercioRef.current = false;
             lista.forEach((s: any) => {

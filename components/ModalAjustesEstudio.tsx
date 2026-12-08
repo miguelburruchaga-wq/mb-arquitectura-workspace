@@ -46,10 +46,12 @@ const MONEDAS_DISPONIBLES = [
 const PAISES_DISPONIBLES = ['Argentina', 'Uruguay', 'Chile', 'España', 'México', 'Brasil'];
 
 const TONOS_ALARMA_DISPONIBLES: { id: TipoTonoAlarma; nombre: string }[] = [
-  { id: 'sirena', nombre: 'Sirena Alarma Intensa (4 pulsos)' },
-  { id: 'campana', nombre: 'Campana de Mostrador' },
-  { id: 'triple', nombre: 'Triple Tono Agudo' },
-  { id: 'industrial', nombre: 'Timbre Industrial Potente' },
+  { id: 'cristal', nombre: 'Acorde Cristal (Notificación Moderna)' },
+  { id: 'marimba', nombre: 'Marimba Ejecutiva (2 notas cálidas)' },
+  { id: 'campana', nombre: 'Campana de Recepción (Ding-Dong)' },
+  { id: 'radar', nombre: 'Pulso Radar Digital' },
+  { id: 'chime', nombre: 'Chime Armónico (3 Notas)' },
+  { id: 'urgente', nombre: 'Alerta Urgente Suave' },
 ];
 
 export const ETAPAS_PROYECTO_REALES = [
@@ -131,7 +133,8 @@ const PALETAS_SISTEMA: {
 const TEXTOS: Record<Idioma, Record<string, string>> = {
   ES: {
     pref: 'PREFERENCIAS DE LA CUENTA',
-    titulo: 'Ajustes de la Empresa / Comercio',
+    tituloEmpresa: 'Configuración de Empresa',
+    tituloComercio: 'Configuración del Comercio',
     s1: '1. Datos e identidad de la empresa',
     nombreEstudio: 'Nombre de la empresa / comercio',
     titular: 'Titular / Responsable',
@@ -164,7 +167,8 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
   },
   EN: {
     pref: 'ACCOUNT PREFERENCES',
-    titulo: 'Company / Store Settings',
+    tituloEmpresa: 'Company Settings',
+    tituloComercio: 'Store Settings',
     s1: '1. Company identity & details',
     nombreEstudio: 'Company / Store name',
     titular: 'Owner / Lead',
@@ -197,7 +201,8 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
   },
   PT: {
     pref: 'PREFERÊNCIAS DA CONTA',
-    titulo: 'Configurações da Empresa / Comércio',
+    tituloEmpresa: 'Configuração da Empresa',
+    tituloComercio: 'Configuração do Comércio',
     s1: '1. Dados e identidade da empresa',
     nombreEstudio: 'Nome da empresa / comércio',
     titular: 'Titular / Responsável',
@@ -283,7 +288,7 @@ export default function ModalAjustesEstudio({
   // 7. Notificaciones / Recordatorios y Alarma Sonora
   const [sonidoAlarmaActivo, setSonidoAlarmaActivo] = useState(true);
   const [volumenAlarma, setVolumenAlarma] = useState(100);
-  const [tonoAlarma, setTonoAlarma] = useState<TipoTonoAlarma>('sirena');
+  const [tonoAlarma, setTonoAlarma] = useState<TipoTonoAlarma>('cristal');
 
   useEffect(() => {
     setMontado(true);
@@ -329,13 +334,16 @@ export default function ModalAjustesEstudio({
         setEsTitularSesion(true);
       }
 
-      // Cargar preferencias de alarma
       const savedSonido = localStorage.getItem('obraclick_alarma_sonido');
       setSonidoAlarmaActivo(savedSonido !== '0');
       const savedVol = localStorage.getItem('obraclick_alarma_volumen');
       setVolumenAlarma(savedVol !== null ? Number(savedVol) : 100);
       const savedTono = localStorage.getItem('obraclick_alarma_tono') as TipoTonoAlarma | null;
-      if (savedTono) setTonoAlarma(savedTono);
+      if (savedTono && TONOS_ALARMA_DISPONIBLES.some((tn) => tn.id === savedTono)) {
+        setTonoAlarma(savedTono);
+      } else {
+        setTonoAlarma('cristal');
+      }
 
       const claveStorage = obtenerClaveAjustes();
       const guardado = localStorage.getItem(claveStorage);
@@ -586,7 +594,6 @@ export default function ModalAjustesEstudio({
       localStorage.setItem(claveStorage, JSON.stringify(payload));
       if (estudioLimpio) localStorage.setItem('mb_estudio_nombre', estudioLimpio);
 
-      // Guardar preferencias de alarma
       localStorage.setItem('obraclick_alarma_sonido', sonidoAlarmaActivo ? '1' : '0');
       localStorage.setItem('obraclick_alarma_volumen', String(volumenAlarma));
       localStorage.setItem('obraclick_alarma_tono', tonoAlarma);
@@ -643,7 +650,7 @@ export default function ModalAjustesEstudio({
               {t.pref}
             </div>
             <h2 className="text-xl font-extrabold text-white mt-0.5">
-              {esComercio ? 'Configuración del Comercio' : t.titulo}
+              {esComercio ? t.tituloComercio : t.tituloEmpresa}
             </h2>
           </div>
           <button
@@ -655,8 +662,8 @@ export default function ModalAjustesEstudio({
           </button>
         </div>
 
-        {/* CONTENIDO */}
-        <div className="p-6 overflow-y-auto space-y-7">
+        {/* CONTENIDO (CON PADDING INFERIOR AMPLIO PARA DESPLEGABLES) */}
+        <div className="p-6 pb-24 overflow-y-auto space-y-7">
           {/* 1. DATOS E IDENTIDAD */}
           <section className="space-y-3">
             <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
@@ -1109,7 +1116,6 @@ export default function ModalAjustesEstudio({
               </>
             )}
 
-            {/* Formas de Pago Acordadas (siempre visible para Empresas y Comercios) */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1327,7 +1333,7 @@ export default function ModalAjustesEstudio({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-800">
-                {/* Selector de sonido con estética imagen 3 */}
+                {/* Selector de sonido uniforme para Empresa y Comercio */}
                 <div className={`relative ${dropAbierto === 'tono' ? 'z-[200]' : 'z-30'}`}>
                   <label className="block text-xs font-semibold text-gray-300 mb-1.5">
                     Tipo de sonido de alarma
@@ -1338,7 +1344,7 @@ export default function ModalAjustesEstudio({
                     className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-2xl px-4 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
                   >
                     <span className="truncate">{tonoActualInfo?.nombre}</span>
-                    <ChevronDown className="w-4 h-4 text-gray-400" />
+                    <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
                   </button>
                   {dropAbierto === 'tono' && (
                     <div className="absolute left-0 right-0 bottom-full mb-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
