@@ -17,6 +17,7 @@ import {
 export type TipoTonoAlarma = 'sirena' | 'campana' | 'triple' | 'industrial';
 
 let audioCtxGlobal: AudioContext | null = null;
+let wavUrlGlobal: string | null = null;
 
 function obtenerAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -31,24 +32,80 @@ function obtenerAudioContext(): AudioContext | null {
   return audioCtxGlobal;
 }
 
+// Genera un archivo WAV real en memoria para reproducir con HTML5 <audio> (funciona incluso en pestañas en segundo plano)
+function obtenerWavAlarmaUrl(): string {
+  if (wavUrlGlobal) return wavUrlGlobal;
+  if (typeof window === 'undefined') return '';
+
+  const sampleRate = 22050;
+  const duracionSeg = 0.85;
+  const numSamples = Math.floor(sampleRate * duracionSeg);
+  const buffer = new ArrayBuffer(44 + numSamples * 2);
+  const view = new DataView(buffer);
+
+  const escribirStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  escribirStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * 2, true);
+  escribirStr(8, 'WAVE');
+  escribirStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  escribirStr(36, 'data');
+  view.setUint32(40, numSamples * 2, true);
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    let freq = 0;
+    if (t < 0.16) freq = 980;
+    else if (t >= 0.18 && t < 0.34) freq = 1380;
+    else if (t >= 0.36 && t < 0.52) freq = 980;
+    else if (t >= 0.54 && t < 0.84) freq = 1520;
+
+    const muestra = freq > 0 ? Math.sign(Math.sin(2 * Math.PI * freq * t)) * 0.85 : 0;
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, muestra)) * 32767, true);
+  }
+
+  const blob = new Blob([buffer], { type: 'audio/wav' });
+  wavUrlGlobal = URL.createObjectURL(blob);
+  return wavUrlGlobal;
+}
+
 export function reproducirAlarmaPotente(
   volumenPct = 100,
   tono: TipoTonoAlarma = 'sirena'
 ) {
   try {
-    if (volumenPct <= 0) return;
+    if (volumenPct <= 0 || typeof window === 'undefined') return;
+    const volNormalizado = Math.min(1.0, Math.max(0.08, volumenPct / 100));
+
+    // 1. Reproducir mediante HTML5 Audio (máxima compatibilidad en pestañas en segundo plano)
+    try {
+      const wavUrl = obtenerWavAlarmaUrl();
+      if (wavUrl) {
+        const audioEl = new Audio(wavUrl);
+        audioEl.volume = volNormalizado;
+        audioEl.play().catch(() => {});
+      }
+    } catch {}
+
+    // 2. Refuerzo con Web Audio API según el tono elegido
     const ctx = obtenerAudioContext();
     if (!ctx) return;
 
-    const ganancia = Math.min(1.0, Math.max(0.08, volumenPct / 100));
     const ahora = ctx.currentTime;
-
     const dispararPulso = (
       freq: number,
       inicio: number,
       dur: number,
-      tipoOnda: OscillatorType = 'square',
-      multGain = 1
+      tipoOnda: OscillatorType = 'square'
     ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -56,10 +113,7 @@ export function reproducirAlarmaPotente(
       osc.frequency.setValueAtTime(freq, ahora + inicio);
 
       gain.gain.setValueAtTime(0.001, ahora + inicio);
-      gain.gain.exponentialRampToValueAtTime(
-        Math.min(1.0, ganancia * multGain),
-        ahora + inicio + 0.015
-      );
+      gain.gain.exponentialRampToValueAtTime(volNormalizado, ahora + inicio + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, ahora + inicio + dur);
 
       osc.connect(gain);
@@ -69,28 +123,25 @@ export function reproducirAlarmaPotente(
     };
 
     if (tono === 'campana') {
-      dispararPulso(1046.5, 0.0, 0.25, 'triangle', 1.0);
-      dispararPulso(1318.51, 0.22, 0.45, 'triangle', 1.0);
-      dispararPulso(1046.5, 0.72, 0.25, 'triangle', 1.0);
-      dispararPulso(1567.98, 0.94, 0.5, 'triangle', 1.0);
+      dispararPulso(1046.5, 0.0, 0.25, 'triangle');
+      dispararPulso(1318.51, 0.22, 0.45, 'triangle');
+      dispararPulso(1567.98, 0.72, 0.45, 'triangle');
     } else if (tono === 'triple') {
-      dispararPulso(880, 0.0, 0.18, 'square', 0.85);
-      dispararPulso(1108.73, 0.2, 0.18, 'square', 0.85);
-      dispararPulso(1318.51, 0.4, 0.35, 'square', 0.95);
+      dispararPulso(880, 0.0, 0.18, 'square');
+      dispararPulso(1108.73, 0.2, 0.18, 'square');
+      dispararPulso(1318.51, 0.4, 0.35, 'square');
     } else if (tono === 'industrial') {
-      dispararPulso(620, 0.0, 0.22, 'sawtooth', 1.0);
-      dispararPulso(930, 0.24, 0.22, 'sawtooth', 1.0);
-      dispararPulso(620, 0.48, 0.22, 'sawtooth', 1.0);
-      dispararPulso(930, 0.72, 0.32, 'sawtooth', 1.0);
+      dispararPulso(620, 0.0, 0.22, 'sawtooth');
+      dispararPulso(930, 0.24, 0.22, 'sawtooth');
+      dispararPulso(620, 0.48, 0.22, 'sawtooth');
+      dispararPulso(930, 0.72, 0.32, 'sawtooth');
     } else {
-      dispararPulso(980, 0.0, 0.16, 'square', 0.9);
-      dispararPulso(1380, 0.18, 0.16, 'square', 0.95);
-      dispararPulso(980, 0.36, 0.16, 'square', 0.9);
-      dispararPulso(1520, 0.54, 0.32, 'square', 1.0);
+      dispararPulso(980, 0.0, 0.16, 'square');
+      dispararPulso(1380, 0.18, 0.16, 'square');
+      dispararPulso(980, 0.36, 0.16, 'square');
+      dispararPulso(1520, 0.54, 0.32, 'square');
     }
-  } catch {
-    // Silencioso si el navegador bloqueó el audio antes de interacción
-  }
+  } catch {}
 }
 
 function mostrarNotificacionNativa(titulo: string, cuerpo: string, tag: string) {
@@ -139,6 +190,7 @@ export default function MonitorAlarmas() {
   const intervaloAlarmaCompulsaRef = useRef<NodeJS.Timeout | null>(null);
   const intervaloAlarmaEmpresaRef = useRef<NodeJS.Timeout | null>(null);
   const idsNotificadosRef = useRef<Set<string>>(new Set());
+  const primeraCargaComercioRef = useRef(true);
 
   useEffect(() => {
     alertaActivaRef.current = alertaActiva;
@@ -170,6 +222,7 @@ export default function MonitorAlarmas() {
 
     const desbloquearAudio = () => {
       obtenerAudioContext();
+      obtenerWavAlarmaUrl();
       if ('Notification' in window && Notification.permission === 'default') {
         Notification.requestPermission().catch(() => {});
       }
@@ -212,9 +265,6 @@ export default function MonitorAlarmas() {
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
       navigator.vibrate(0);
     }
-    if (nuevaCompulsaAlertaRef.current?.id) {
-      sessionStorage.setItem(`compulsa_silenciada_${nuevaCompulsaAlertaRef.current.id}`, '1');
-    }
     setNuevaCompulsaAlerta(null);
   };
 
@@ -232,11 +282,10 @@ export default function MonitorAlarmas() {
     setAlertaEmpresaB2B(null);
   };
 
-  const dispararAlarmaContinuaCompulsa = (sol: any) => {
+  const dispararAlarmaContinuaCompulsa = (sol: any, firmaEvento: string) => {
     if (!sol?.id) return;
-    const keySilenciada = `compulsa_silenciada_${sol.id}`;
-    if (sessionStorage.getItem(keySilenciada) || idsNotificadosRef.current.has(keySilenciada)) return;
-    idsNotificadosRef.current.add(keySilenciada);
+    if (idsNotificadosRef.current.has(firmaEvento)) return;
+    idsNotificadosRef.current.add(firmaEvento);
 
     setNuevaCompulsaAlerta(sol);
     window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
@@ -264,7 +313,7 @@ export default function MonitorAlarmas() {
     mostrarNotificacionNativa(
       `NUEVO PEDIDO DE COTIZACIÓN (${sol.rubro})`,
       `Entrega: ${sol.zona_entrega} · ${cantItems} materiales listos para cotizar.`,
-      `rfq-${sol.id}`
+      firmaEvento
     );
   };
 
@@ -359,21 +408,33 @@ export default function MonitorAlarmas() {
         const user = saved ? JSON.parse(saved) : null;
         if (!user) return;
 
-        // Resolver el rol real usando determinarRolB2B para que nunca falle por sesiones antiguas
         const rolDetectado = user.rol_b2b || determinarRolB2B(user.email, user.tipo_acceso);
 
-        // 1. COMERCIO: avisar cuando entra un pedido de cotización abierto
+        // 1. COMERCIO: detectar pedidos nuevos o editados en vivo
         if (rolDetectado === 'comercio') {
           const { data: abiertas } = await supabase
             .from('solicitudes_cotizacion')
             .select('*')
             .eq('estado', 'Abierta')
             .order('created_at', { ascending: false })
-            .limit(5);
+            .limit(8);
 
-          for (const sol of abiertas || []) {
-            if (!sessionStorage.getItem(`compulsa_silenciada_${sol.id}`)) {
-              dispararAlarmaContinuaCompulsa(sol);
+          const lista = abiertas || [];
+
+          // En la primera carga silenciosa al abrir la sesión, registrar los existentes
+          if (primeraCargaComercioRef.current) {
+            primeraCargaComercioRef.current = false;
+            lista.forEach((s: any) => {
+              const firma = `sol_${s.id}_${Array.isArray(s.items) ? s.items.length : 0}_${s.rubro}_${s.zona_entrega}`;
+              idsNotificadosRef.current.add(firma);
+            });
+            return;
+          }
+
+          for (const sol of lista) {
+            const firma = `sol_${sol.id}_${Array.isArray(sol.items) ? sol.items.length : 0}_${sol.rubro}_${sol.zona_entrega}`;
+            if (!idsNotificadosRef.current.has(firma)) {
+              dispararAlarmaContinuaCompulsa(sol, firma);
               break;
             }
           }
@@ -440,7 +501,7 @@ export default function MonitorAlarmas() {
     };
 
     chequearNovedadesB2B();
-    const intB2B = setInterval(chequearNovedadesB2B, 3500);
+    const intB2B = setInterval(chequearNovedadesB2B, 3000);
 
     const canalRealtime = supabase
       .channel('obraclick-b2b-live')

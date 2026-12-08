@@ -8,7 +8,7 @@ import {
   Scale, Store, Building2, Plus, Trash2, X, Upload, Loader2, CheckCircle2,
   ShieldCheck, Award, Truck, CreditCard, Clock, ClipboardCopy, FileCheck,
   MessageSquare, Send, FileSpreadsheet, Sparkles, MapPin, AlertCircle,
-  ChevronDown, MessageCircle, Mail, Copy, Crown,
+  ChevronDown, MessageCircle, Mail, Copy, Crown, Edit3,
 } from 'lucide-react';
 
 export interface ItemSolicitudRfq {
@@ -338,7 +338,7 @@ export default function ModuloCompulsaYComercios({
     window.addEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
     window.addEventListener('obraclick_actualizar_compulsas', onUpdateLive);
     window.addEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
-    const timer = setInterval(recargarEnVivoCompulsas, 5000);
+    const timer = setInterval(recargarEnVivoCompulsas, 4000);
 
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
@@ -355,7 +355,10 @@ export default function ModuloCompulsaYComercios({
   const refModalCot = useRef<HTMLFormElement>(null);
   const refModalEmp = useRef<HTMLFormElement>(null);
 
+  // Modal Crear / Editar Pedido de Cotización
   const [modalNuevaSol, setModalNuevaSol] = useState(false);
+  const [solicitudEditandoId, setSolicitudEditandoId] = useState<string | null>(null);
+  const [solicitudAEliminar, setSolicitudAEliminar] = useState<any | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [leyendoArchivo, setLeyendoArchivo] = useState(false);
   const [textoWhatsAppPegado, setTextoWhatsAppPegado] = useState('');
@@ -448,6 +451,81 @@ export default function ModuloCompulsaYComercios({
     }
     return zonaEntregaOtroTexto.trim() || 'Dirección a coordinar';
   }, [tipoZonaEntrega, proyectoSeleccionadoSol, nombreEstudioConfig, ubicacionEmpresaConfig, zonaEntregaOtroTexto]);
+
+  const abrirModalNuevoPedido = () => {
+    setSolicitudEditandoId(null);
+    setDropAbierto(null);
+    setTextoWhatsAppPegado('');
+    setProyectoCodigo(proyectos[0]?.codigo || '');
+    setRubroSol(RUBROS_B2B[0]);
+    setTipoZonaEntrega('obra');
+    setZonaEntregaOtroTexto('');
+    setItemsSol([{ id: `rfq-${Date.now()}`, cantidad: 100, unidad: 'BOLSAS', descripcion: '' }]);
+    setModalNuevaSol(true);
+  };
+
+  const abrirModalEditarPedido = (sol: any) => {
+    setSolicitudEditandoId(String(sol.id));
+    setDropAbierto(null);
+    setTextoWhatsAppPegado('');
+    setProyectoCodigo(sol.proyecto_codigo || '');
+    setRubroSol(sol.rubro || RUBROS_B2B[0]);
+
+    const zonaStr = String(sol.zona_entrega || '');
+    if (zonaStr.startsWith('Sede / Depósito')) {
+      setTipoZonaEntrega('empresa');
+      setZonaEntregaOtroTexto('');
+    } else if (zonaStr.startsWith('Obra ')) {
+      setTipoZonaEntrega('obra');
+      setZonaEntregaOtroTexto('');
+    } else {
+      setTipoZonaEntrega('otro');
+      setZonaEntregaOtroTexto(zonaStr);
+    }
+
+    const itemsExistentes =
+      Array.isArray(sol.items) && sol.items.length > 0
+        ? sol.items.map((it: any, idx: number) => ({
+            id: it.id || `rfq-ed-${Date.now()}-${idx}`,
+            cantidad: Number(it.cantidad || 1),
+            unidad: it.unidad || 'C/U',
+            descripcion: it.descripcion || '',
+          }))
+        : [{ id: `rfq-${Date.now()}`, cantidad: 1, unidad: 'C/U', descripcion: '' }];
+
+    setItemsSol(itemsExistentes);
+    setModalNuevaSol(true);
+  };
+
+  const confirmarEliminarPedido = async () => {
+    if (!solicitudAEliminar || guardando) return;
+    setGuardando(true);
+    try {
+      await supabase
+        .from('cotizaciones_proveedores')
+        .delete()
+        .eq('solicitud_id', solicitudAEliminar.id);
+
+      const { error } = await supabase
+        .from('solicitudes_cotizacion')
+        .delete()
+        .eq('id', solicitudAEliminar.id);
+
+      if (error) {
+        alert('Error al eliminar pedido: ' + error.message);
+        return;
+      }
+
+      setSolicitudes((prev) => prev.filter((s) => String(s.id) !== String(solicitudAEliminar.id)));
+      setCotizaciones((prev) =>
+        prev.filter((c) => String(c.solicitud_id) !== String(solicitudAEliminar.id))
+      );
+      setSolicitudAEliminar(null);
+      onNotificar('Pedido de cotización eliminado');
+    } finally {
+      setGuardando(false);
+    }
+  };
 
   const generarMensajeBienvenidaEmpresa = (emp: any) => {
     const origin =
@@ -574,7 +652,7 @@ export default function ModuloCompulsaYComercios({
     }
   };
 
-  const crearSolicitudCotizacion = async (e: React.FormEvent) => {
+  const guardarSolicitudCotizacion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (guardando) return;
     const validos = itemsSol.filter((i) => i.descripcion.trim() && i.cantidad > 0);
@@ -598,20 +676,43 @@ export default function ModuloCompulsaYComercios({
         fecha_limite: fechaLimiteSol || null,
         estado: 'Abierta',
         items: validos,
-        aclaraciones: [],
       };
-      const { data, error } = await supabase
-        .from('solicitudes_cotizacion')
-        .insert([payload])
-        .select()
-        .single();
-      if (error) {
-        alert('Error al publicar pedido de cotización: ' + error.message);
-        return;
+
+      if (solicitudEditandoId) {
+        const { data, error } = await supabase
+          .from('solicitudes_cotizacion')
+          .update(payload)
+          .eq('id', solicitudEditandoId)
+          .select()
+          .single();
+
+        if (error) {
+          alert('Error al actualizar pedido de cotización: ' + error.message);
+          return;
+        }
+        if (data) {
+          setSolicitudes((prev) =>
+            prev.map((s) => (String(s.id) === String(solicitudEditandoId) ? data : s))
+          );
+        }
+        setModalNuevaSol(false);
+        setSolicitudEditandoId(null);
+        onNotificar('Pedido de cotización actualizado · Comercios notificados');
+      } else {
+        const { data, error } = await supabase
+          .from('solicitudes_cotizacion')
+          .insert([{ ...payload, aclaraciones: [] }])
+          .select()
+          .single();
+
+        if (error) {
+          alert('Error al publicar pedido de cotización: ' + error.message);
+          return;
+        }
+        if (data) setSolicitudes((prev) => [data, ...prev]);
+        setModalNuevaSol(false);
+        onNotificar('Pedido de cotización publicado · Alarma enviada a los comercios de la zona');
       }
-      if (data) setSolicitudes((prev) => [data, ...prev]);
-      setModalNuevaSol(false);
-      onNotificar('Pedido de cotización publicado · Alarma enviada a los comercios de la zona');
     } finally {
       setGuardando(false);
     }
@@ -882,7 +983,7 @@ export default function ModuloCompulsaYComercios({
             titular_nombre: titularFinal,
             cuit: empCuit.trim() || null,
             tipo: empTipo,
-            zona: empZona.trim() || 'Berazategui / Zona Sur',
+            zona: empZona.trim() || 'Berazategui / Quilmes / Zona Sur',
             rubros: [empRubro],
             telefono_whatsapp: empWhatsapp.trim() || null,
             email: correoLimpio || null,
@@ -1106,14 +1207,7 @@ export default function ModuloCompulsaYComercios({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setDropAbierto(null);
-                  setTextoWhatsAppPegado('');
-                  setTipoZonaEntrega('obra');
-                  setZonaEntregaOtroTexto('');
-                  setItemsSol([{ id: `rfq-${Date.now()}`, cantidad: 100, unidad: 'BOLSAS', descripcion: '' }]);
-                  setModalNuevaSol(true);
-                }}
+                onClick={abrirModalNuevoPedido}
                 className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo Pedido de Cotización
@@ -1183,6 +1277,28 @@ export default function ModuloCompulsaYComercios({
                       >
                         <ClipboardCopy className="w-3.5 h-3.5 text-[#EAB308]" /> Copiar Pedido Anónimo
                       </button>
+
+                      {sol.estado !== 'Adjudicada' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => abrirModalEditarPedido(sol)}
+                            className="px-3 py-1.5 rounded-xl bg-[#181818] hover:bg-white/10 border border-white/10 text-xs font-bold text-[#D4EE36] inline-flex items-center gap-1.5 cursor-pointer"
+                            title="Editar pedido o agregar más materiales"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Editar
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setSolicitudAEliminar(sol)}
+                            className="p-2 rounded-xl bg-[#181818] hover:bg-rose-950/60 border border-white/10 text-rose-400 hover:text-rose-300 cursor-pointer"
+                            title="Eliminar pedido de cotización"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
 
                       {esSuperAdmin && sol.estado !== 'Adjudicada' && (
                         <button
@@ -1500,6 +1616,7 @@ export default function ModuloCompulsaYComercios({
         </div>
       )}
 
+      {/* MODAL CREAR / EDITAR PEDIDO DE COTIZACIÓN */}
       {modalNuevaSol &&
         montado &&
         createPortal(
@@ -1507,21 +1624,28 @@ export default function ModuloCompulsaYComercios({
             <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
               <div className="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                 <div>
-                  <h3 className="text-base font-extrabold text-white">Nuevo Pedido de Cotización (Anónimo a Comercios)</h3>
+                  <h3 className="text-base font-extrabold text-white">
+                    {solicitudEditandoId
+                      ? 'Editar Pedido de Cotización (Sumar o modificar materiales)'
+                      : 'Nuevo Pedido de Cotización (Anónimo a Comercios)'}
+                  </h3>
                   <p className="text-xs text-gray-400">
                     Subí un Excel, PDF o imagen, o pegá directamente un listado copiado de WhatsApp
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setModalNuevaSol(false)}
+                  onClick={() => {
+                    setModalNuevaSol(false);
+                    setSolicitudEditandoId(null);
+                  }}
                   className="p-1.5 rounded-full bg-[#222] text-gray-400 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <form ref={refModalSol} onSubmit={crearSolicitudCotizacion} className="p-6 overflow-y-auto space-y-4 text-xs">
+              <form ref={refModalSol} onSubmit={guardarSolicitudCotizacion} className="p-6 overflow-y-auto space-y-4 text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer bg-[#1C1C1C]">
                     {leyendoArchivo ? (
@@ -1748,11 +1872,22 @@ export default function ModuloCompulsaYComercios({
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-gray-800">
-                  <button type="button" onClick={() => setModalNuevaSol(false)} className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalNuevaSol(false);
+                      setSolicitudEditandoId(null);
+                    }}
+                    className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer"
+                  >
                     Cancelar
                   </button>
                   <button type="submit" disabled={guardando} className="bg-[#EAB308] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer">
-                    {guardando ? 'Publicando...' : 'Publicar Pedido'}
+                    {guardando
+                      ? 'Guardando...'
+                      : solicitudEditandoId
+                      ? 'Guardar Cambios del Pedido'
+                      : 'Publicar Pedido'}
                   </button>
                 </div>
               </form>
@@ -1761,6 +1896,54 @@ export default function ModuloCompulsaYComercios({
           document.body
         )}
 
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE PEDIDO */}
+      {solicitudAEliminar &&
+        montado &&
+        createPortal(
+          <div
+            onClick={() => !guardando && setSolicitudAEliminar(null)}
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-[10020] p-4 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#181818] border border-gray-800 rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center flex-shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">Eliminar Pedido de Cotización</h3>
+                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                    ¿Querés eliminar el pedido de <strong className="text-white">{solicitudAEliminar.rubro}</strong>? Se quitará también de la bandeja de los comercios.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-gray-800">
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={() => setSolicitudAEliminar(null)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={guardando}
+                  onClick={confirmarEliminarPedido}
+                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                >
+                  {guardando ? 'Eliminando...' : 'Eliminar Pedido'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* MODAL COTIZAR COMERCIO */}
       {solicitudCotizando &&
         (esComercio || esSuperAdmin) &&
         montado &&
