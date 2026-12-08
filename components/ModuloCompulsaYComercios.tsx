@@ -338,7 +338,7 @@ export default function ModuloCompulsaYComercios({
     window.addEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
     window.addEventListener('obraclick_actualizar_compulsas', onUpdateLive);
     window.addEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
-    const timer = setInterval(recargarEnVivoCompulsas, 4000);
+    const timer = setInterval(recargarEnVivoCompulsas, 25000);
 
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);

@@ -77,7 +77,6 @@ const PARTITURAS_TONOS: Record<TipoTonoAlarma, NotaSinte[]> = {
   ],
 };
 
-// Genera un archivo WAV limpio y armónico según el tono elegido (funciona incluso en pestañas en segundo plano)
 function obtenerWavParaTono(tono: TipoTonoAlarma): string {
   if (wavCachePorTono[tono]) return wavCachePorTono[tono]!;
   if (typeof window === 'undefined') return '';
@@ -147,13 +146,11 @@ export function reproducirAlarmaPotente(
     if (volumenPct <= 0 || typeof window === 'undefined') return;
     const volNormalizado = Math.min(1.0, Math.max(0.08, volumenPct / 100));
 
-    // Reproducir el WAV armónico de alta calidad (funciona tanto en primer plano como en segundo plano)
     const wavUrl = obtenerWavParaTono(tono);
     if (wavUrl) {
       const audioEl = new Audio(wavUrl);
       audioEl.volume = volNormalizado;
       audioEl.play().catch(() => {
-        // Respaldo con Web Audio API si Audio HTML5 fue bloqueado
         const ctx = obtenerAudioContext();
         if (!ctx) return;
         const notas = PARTITURAS_TONOS[tono] || PARTITURAS_TONOS.cristal;
@@ -343,12 +340,11 @@ export default function MonitorAlarmas() {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([500, 200, 500]);
       }
-    }, 2000);
+    }, 2200);
 
-    const cantItems = Array.isArray(sol.items) ? sol.items.length : 0;
     mostrarNotificacionNativa(
       `NUEVO PEDIDO DE COTIZACIÓN (${sol.rubro})`,
-      `Entrega: ${sol.zona_entrega} · ${cantItems} materiales listos para cotizar.`,
+      `Entrega: ${sol.zona_entrega} · Listo para cotizar.`,
       firmaEvento
     );
   };
@@ -384,7 +380,7 @@ export default function MonitorAlarmas() {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate([400, 150, 400]);
       }
-    }, 2200);
+    }, 2400);
 
     mostrarNotificacionNativa(titulo, detalle, uniqueKey);
   };
@@ -437,37 +433,38 @@ export default function MonitorAlarmas() {
     }, 150);
   };
 
+  // OPTIMIZACIÓN EGRESS: Realtime instantáneo + respaldo liviano cada 30s (solo si la pestaña está visible)
   useEffect(() => {
     const chequearNovedadesB2B = async () => {
       try {
+        if (typeof document !== 'undefined' && document.hidden) return;
         const saved = localStorage.getItem('mb_sesion_usuario');
         const user = saved ? JSON.parse(saved) : null;
         if (!user) return;
 
         const rolDetectado = user.rol_b2b || determinarRolB2B(user.email, user.tipo_acceso);
 
-        // 1. COMERCIO: detectar pedidos nuevos o editados en vivo
         if (rolDetectado === 'comercio') {
           const { data: abiertas } = await supabase
             .from('solicitudes_cotizacion')
-            .select('*')
+            .select('id, rubro, zona_entrega, estado, created_at')
             .eq('estado', 'Abierta')
             .order('created_at', { ascending: false })
-            .limit(8);
+            .limit(5);
 
           const lista = abiertas || [];
 
           if (primeraCargaComercioRef.current) {
             primeraCargaComercioRef.current = false;
             lista.forEach((s: any) => {
-              const firma = `sol_${s.id}_${Array.isArray(s.items) ? s.items.length : 0}_${s.rubro}_${s.zona_entrega}`;
+              const firma = `sol_${s.id}_${s.rubro}_${s.zona_entrega}`;
               idsNotificadosRef.current.add(firma);
             });
             return;
           }
 
           for (const sol of lista) {
-            const firma = `sol_${sol.id}_${Array.isArray(sol.items) ? sol.items.length : 0}_${sol.rubro}_${sol.zona_entrega}`;
+            const firma = `sol_${sol.id}_${sol.rubro}_${sol.zona_entrega}`;
             if (!idsNotificadosRef.current.has(firma)) {
               dispararAlarmaContinuaCompulsa(sol, firma);
               break;
@@ -476,12 +473,11 @@ export default function MonitorAlarmas() {
           return;
         }
 
-        // 2. EMPRESA / CONSTRUCTORA / SUPER ADMIN: avisar cuando un comercio consulta o cotiza
         const { data: misSols } = await supabase
           .from('solicitudes_cotizacion')
-          .select('*')
+          .select('id, rubro, empresa_constructora_id, constructora_nombre, aclaraciones')
           .order('created_at', { ascending: false })
-          .limit(10);
+          .limit(8);
 
         const filtradas = (misSols || []).filter((s: any) => {
           if (rolDetectado === 'super_admin') return true;
@@ -515,7 +511,7 @@ export default function MonitorAlarmas() {
           const idsMias = filtradas.map((s: any) => s.id);
           const { data: cots } = await supabase
             .from('cotizaciones_proveedores')
-            .select('*')
+            .select('id, solicitud_id, comercio_nombre, moneda, total, plazo_entrega, adjudicada')
             .in('solicitud_id', idsMias)
             .order('created_at', { ascending: false })
             .limit(5);
@@ -536,14 +532,26 @@ export default function MonitorAlarmas() {
     };
 
     chequearNovedadesB2B();
-    const intB2B = setInterval(chequearNovedadesB2B, 3000);
+    // Sondeo de respaldo cada 30 segundos (90% menos consumo que 3s)
+    const intB2B = setInterval(chequearNovedadesB2B, 30000);
 
     const canalRealtime = supabase
       .channel('obraclick-b2b-live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'solicitudes_cotizacion' },
-        () => {
+        (payload) => {
+          const nuevo: any = payload.new;
+          if (nuevo?.id && nuevo?.estado === 'Abierta') {
+            const saved = localStorage.getItem('mb_sesion_usuario');
+            const user = saved ? JSON.parse(saved) : null;
+            const rol = user ? user.rol_b2b || determinarRolB2B(user.email, user.tipo_acceso) : '';
+            if (rol === 'comercio') {
+              const firma = `sol_${nuevo.id}_${nuevo.rubro}_${nuevo.zona_entrega}`;
+              dispararAlarmaContinuaCompulsa(nuevo, firma);
+              return;
+            }
+          }
           chequearNovedadesB2B();
           window.dispatchEvent(new Event('obraclick_actualizar_compulsas'));
         }
@@ -570,11 +578,13 @@ export default function MonitorAlarmas() {
     };
   }, []);
 
+  // Monitor de alarmas de Agenda (cada 60s y solo columnas necesarias)
   useEffect(() => {
     const chequearAlarmas = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const { data: visitas } = await supabase
         .from('visitas')
-        .select('*')
+        .select('id, titulo, proyecto_codigo, proyecto_nombre, fecha, horario, alarma_fecha, alarma_horario, alarma_activa, estado')
         .eq('alarma_activa', true)
         .eq('estado', 'Programada');
 
@@ -625,7 +635,7 @@ export default function MonitorAlarmas() {
     };
 
     chequearAlarmas();
-    const intervalo = setInterval(chequearAlarmas, 15000);
+    const intervalo = setInterval(chequearAlarmas, 60000);
 
     return () => {
       clearInterval(intervalo);
@@ -635,7 +645,6 @@ export default function MonitorAlarmas() {
 
   return (
     <>
-      {/* 1. ALERTA SONORA CONTINUA PARA COMERCIOS POR NUEVO PEDIDO DE COTIZACIÓN */}
       {nuevaCompulsaAlerta && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center z-[10099] p-4">
           <div className="bg-[#181818] border-2 border-[#D4EE36] shadow-[0_0_50px_rgba(212,238,54,0.45)] rounded-3xl p-6 max-w-md w-full space-y-4 animate-pulse">
@@ -658,8 +667,7 @@ export default function MonitorAlarmas() {
                 Pedido en tu zona · {nuevaCompulsaAlerta.rubro}
               </h3>
               <p className="text-xs text-gray-300 mt-1">
-                Entrega: <strong className="text-[#D4EE36]">{nuevaCompulsaAlerta.zona_entrega}</strong> ·{' '}
-                {(nuevaCompulsaAlerta.items || []).length} materiales solicitados.
+                Entrega: <strong className="text-[#D4EE36]">{nuevaCompulsaAlerta.zona_entrega}</strong>
               </p>
             </div>
 
@@ -683,7 +691,6 @@ export default function MonitorAlarmas() {
         </div>
       )}
 
-      {/* 2. ALERTA SONORA CONTINUA PARA EMPRESAS POR CONSULTA O COTIZACIÓN DE COMERCIO */}
       {alertaEmpresaB2B && (
         <div
           onClick={irAConsultaOCotizacionEmpresa}
@@ -718,7 +725,6 @@ export default function MonitorAlarmas() {
         </div>
       )}
 
-      {/* 3. RECORDATORIO DE AGENDA */}
       {alertaActiva && (
         <div
           onClick={irALaVisitaEnAgenda}

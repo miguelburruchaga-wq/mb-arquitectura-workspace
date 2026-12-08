@@ -93,12 +93,29 @@ export default function DashboardClient({
 
   const recargarDatosAisladosEmpresa = async () => {
     const [resProy, resTar, resMov, resVis, resCli, resEq] = await Promise.all([
-      supabase.from('proyectos').select('*').order('created_at', { ascending: false }),
-      supabase.from('tareas').select('*').order('created_at', { ascending: false }),
-      supabase.from('movimientos').select('*').order('fecha', { ascending: false }),
-      supabase.from('visitas').select('*').order('fecha', { ascending: true }),
-      supabase.from('clientes').select('*').order('created_at', { ascending: false }),
-      supabase.from('equipo').select('*'),
+      supabase
+        .from('proyectos')
+        .select('id, codigo, nombre, estado, etapa, etapa_actual, superficie, cliente_id, cliente_nombre, responsable, portada_url, created_at')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('tareas')
+        .select('id, titulo, estado, prioridad, proyecto_nombre, responsable, fecha_vencimiento, created_at')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('movimientos')
+        .select('id, tipo, moneda, importe, monto, estado, fecha')
+        .order('fecha', { ascending: false }),
+      supabase
+        .from('visitas')
+        .select('id, titulo, motivo, fecha, hora, horario')
+        .order('fecha', { ascending: true }),
+      supabase
+        .from('clientes')
+        .select('id, nombre')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('equipo')
+        .select('id, nombre, rol, email'),
     ]);
 
     if (Array.isArray(resProy.data)) setProyectos(resProy.data);
