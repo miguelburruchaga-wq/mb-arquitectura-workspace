@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, createContext, useContext } from 'react';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { usePreferencias, Idioma } from '@/components/PreferenciasProvider';
 import {
@@ -71,7 +72,24 @@ export function determinarRolB2B(
   return 'constructora';
 }
 
+function guardarCookieSesion(u: UsuarioSesion | null) {
+  if (typeof document === 'undefined') return;
+  if (!u) {
+    document.cookie = 'obraclick_sesion=; path=/; max-age=0; SameSite=Lax';
+    return;
+  }
+  const minimal = {
+    empresa_id: u.empresa_id || null,
+    rol_b2b: u.rol_b2b,
+    email: u.email,
+  };
+  document.cookie = `obraclick_sesion=${encodeURIComponent(
+    JSON.stringify(minimal)
+  )}; path=/; max-age=2592000; SameSite=Lax`;
+}
+
 export default function AuthGate({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const { idioma, setIdioma } = usePreferencias();
 
   const [verificando, setVerificando] = useState(true);
@@ -93,6 +111,12 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
     // 1. Verificar si es Super Admin (Creador de la App Maestra)
     if (SUPER_ADMINS.includes(limpio)) {
+      const { data: empMaster } = await supabase
+        .from('empresas')
+        .select('id, nombre')
+        .ilike('email', 'alejandrofego1986@gmail.com')
+        .limit(1);
+
       return {
         autorizado: true,
         registro: {
@@ -102,7 +126,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           tipo_acceso: 'Super Admin',
           rol_b2b: 'super_admin',
           es_titular_empresa: true,
-          empresa_nombre: 'ObraClick · Master',
+          empresa_id: empMaster?.[0]?.id || null,
+          empresa_nombre: empMaster?.[0]?.nombre || 'MB Arquitectura SA',
           foto_url: fotoGoogle,
         },
       };
@@ -199,7 +224,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           tipo_acceso: 'Titular Empresa',
           rol_b2b: 'constructora',
           es_titular_empresa: true,
-          empresa_nombre: 'Empresa Constructora',
+          empresa_nombre: 'MF Constructora',
           foto_url: fotoGoogle,
         },
       };
@@ -218,6 +243,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       rol_b2b: u.rol_b2b || determinarRolB2B(u.email, u.tipo_acceso),
     };
     setUsuario(conRol);
+    guardarCookieSesion(conRol);
     try {
       localStorage.setItem('mb_sesion_usuario', JSON.stringify(conRol));
     } catch {
@@ -225,6 +251,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     }
     if (conRol.rol_b2b === 'comercio' && window.location.pathname !== '/compras') {
       window.location.href = '/compras';
+    } else {
+      router.refresh();
     }
   };
 
@@ -233,6 +261,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     setPassword('');
     setErrorMsg(null);
     setOkMsg(null);
+    guardarCookieSesion(null);
     try {
       localStorage.removeItem('mb_sesion_usuario');
       await supabase.auth.signOut();
@@ -251,6 +280,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           const parsed = JSON.parse(saved);
           parsed.rol_b2b = parsed.rol_b2b || determinarRolB2B(parsed.email, parsed.tipo_acceso);
           setUsuario(parsed);
+          guardarCookieSesion(parsed);
           setVerificando(false);
         }
 
@@ -287,6 +317,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           } else {
             await supabase.auth.signOut();
             localStorage.removeItem('mb_sesion_usuario');
+            guardarCookieSesion(null);
             setUsuario(null);
             setErrorMsg(check.motivo || 'Cuenta de Google no autorizada.');
           }
@@ -324,6 +355,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           });
         } else {
           await supabase.auth.signOut();
+          guardarCookieSesion(null);
           setErrorMsg(check.motivo || 'Cuenta de Google no autorizada.');
         }
       }
@@ -409,8 +441,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       email: 'demo@obraclick.app',
       rol: 'Vista Previa',
       tipo_acceso: 'Demo',
-      rol_b2b: 'super_admin',
+      rol_b2b: 'constructora',
       es_titular_empresa: true,
+      empresa_id: '00000000-0000-0000-0000-000000000000',
       empresa_nombre: 'ObraClick Demo',
     });
   };

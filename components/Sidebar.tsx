@@ -48,7 +48,7 @@ export default function Sidebar() {
   const [modalAjustesAbierto, setModalAjustesAbierto] = useState(false);
   const [drawerMovilAbierto, setDrawerMovilAbierto] = useState(false);
   const [estudioNombre, setEstudioNombre] = useState('ObraClick');
-  const [logoEstudio, setLogoEstudio] = useState('/logo-mb.png');
+  const [logoEstudio, setLogoEstudio] = useState('');
   const [usuario, setUsuario] = useState<UsuarioSesion>({
     nombre: 'Alejandro Fego',
     email: 'alejandrofego1986@gmail.com',
@@ -56,7 +56,7 @@ export default function Sidebar() {
     tipo_acceso: 'Super Admin',
     rol_b2b: 'super_admin',
     es_titular_empresa: true,
-    empresa_nombre: 'ObraClick · Master',
+    empresa_nombre: 'MB Arquitectura SA',
   });
   const [cantidadPapelera, setCantidadPapelera] = useState(0);
 
@@ -74,10 +74,17 @@ export default function Sidebar() {
         setEstudioNombre(ajustes.nombreEstudio);
       }
 
-      if (ajustes?.logoUrl && String(ajustes.logoUrl).trim() !== '') {
-        setLogoEstudio(ajustes.logoUrl);
+      if (parsedUser?.rol_b2b === 'super_admin') {
+        setLogoEstudio(
+          ajustes?.logoUrl && String(ajustes.logoUrl).trim() !== ''
+            ? ajustes.logoUrl
+            : '/logo-mb.png'
+        );
       } else {
-        setLogoEstudio('/logo-mb.png');
+        const logoEmpresaPropia = localStorage.getItem(
+          `obraclick_logo_${parsedUser?.empresa_id || 'custom'}`
+        );
+        setLogoEstudio(logoEmpresaPropia || '');
       }
 
       if (parsedUser?.nombre) {
@@ -93,6 +100,7 @@ export default function Sidebar() {
   useEffect(() => {
     sincronizarIdentidad();
     window.addEventListener('mb_ajustes_actualizados', sincronizarIdentidad);
+    window.addEventListener('mb_apariencia_updated', sincronizarIdentidad);
 
     const toggleDrawer = () => setDrawerMovilAbierto((prev) => !prev);
     window.addEventListener('mb_toggle_sidebar_mobile', toggleDrawer);
@@ -107,6 +115,7 @@ export default function Sidebar() {
 
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', sincronizarIdentidad);
+      window.removeEventListener('mb_apariencia_updated', sincronizarIdentidad);
       window.removeEventListener('mb_toggle_sidebar_mobile', toggleDrawer);
     };
   }, [pathname]);
@@ -116,7 +125,8 @@ export default function Sidebar() {
   }, [pathname]);
 
   const rolActual = usuario.rol_b2b || determinarRolB2B(usuario.email, usuario.tipo_acceso);
-  const esTitular = Boolean(usuario.es_titular_empresa) || rolActual === 'super_admin';
+  const esSuperAdmin = rolActual === 'super_admin';
+  const esTitular = Boolean(usuario.es_titular_empresa) || esSuperAdmin;
 
   const itemsMenuVisibles = useMemo(() => {
     if (rolActual === 'comercio') {
@@ -124,20 +134,29 @@ export default function Sidebar() {
         ? MENU_ITEMS_COMERCIO
         : MENU_ITEMS_COMERCIO.filter((i) => i.href !== '/equipo');
     }
-    return esTitular
+
+    // Para constructoras clientes: se oculta /proveedores para evitar contacto directo fuera de la app
+    let base = esSuperAdmin
       ? MENU_ITEMS_COMPLETO
-      : MENU_ITEMS_COMPLETO.filter((i) => i.href !== '/equipo' && i.href !== '/finanzas');
-  }, [rolActual, esTitular]);
+      : MENU_ITEMS_COMPLETO.filter((i) => i.href !== '/proveedores');
+
+    if (!esTitular) {
+      base = base.filter((i) => i.href !== '/equipo' && i.href !== '/finanzas');
+    }
+
+    return base;
+  }, [rolActual, esSuperAdmin, esTitular]);
 
   const cerrarSesion = () => {
     localStorage.removeItem('mb_sesion_usuario');
+    document.cookie = 'obraclick_sesion=; path=/; max-age=0; SameSite=Lax';
     supabase.auth.signOut().catch(() => {});
     window.location.reload();
   };
 
   if (pathname === '/login') return null;
 
-  const iniciales = usuario.nombre
+  const inicialesUsuario = usuario.nombre
     .replace(/^Arq\.\s*/i, '')
     .split(' ')
     .map((p) => p[0])
@@ -145,12 +164,15 @@ export default function Sidebar() {
     .slice(0, 2)
     .toUpperCase();
 
+  const inicialesEmpresa = estudioNombre
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   const etiquetaBadgeRol =
-    rolActual === 'super_admin'
-      ? 'MASTER'
-      : esTitular
-      ? 'TITULAR'
-      : 'EQUIPO';
+    rolActual === 'super_admin' ? 'MASTER' : esTitular ? 'TITULAR' : 'EQUIPO';
 
   const renderContenidoSidebar = (esMovil = false) => (
     <>
@@ -158,17 +180,16 @@ export default function Sidebar() {
         <div className="flex items-center justify-between gap-2 px-2 py-2.5 mb-5">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-white border border-white/20 p-1 flex items-center justify-center shadow-md overflow-hidden flex-shrink-0">
-              <img
-                src={logoEstudio}
-                alt={estudioNombre}
-                onError={(e) => {
-                  const target = e.currentTarget;
-                  if (target.src !== window.location.origin + '/logo-mb.png') {
-                    target.src = '/logo-mb.png';
-                  }
-                }}
-                className="w-full h-full object-contain"
-              />
+              {logoEstudio ? (
+                <img
+                  src={logoEstudio}
+                  alt={estudioNombre}
+                  onError={() => setLogoEstudio('')}
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <span className="text-black font-black text-sm">{inicialesEmpresa || 'OC'}</span>
+              )}
             </div>
             <div>
               <div className="text-sm font-extrabold tracking-wide text-white leading-tight">
@@ -260,7 +281,7 @@ export default function Sidebar() {
               />
             ) : (
               <div className="w-8 h-8 rounded-full bg-white text-black font-extrabold text-xs flex items-center justify-center flex-shrink-0">
-                {iniciales}
+                {inicialesUsuario}
               </div>
             )}
             <div className="min-w-0">

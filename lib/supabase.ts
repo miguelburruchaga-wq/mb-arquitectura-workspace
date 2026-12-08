@@ -18,17 +18,34 @@ const TABLAS_AISLADAS_POR_EMPRESA = new Set([
   'papelera',
 ]);
 
-function obtenerSesionActivaCliente(): {
+async function obtenerSesionActivaUniversal(): Promise<{
   empresa_id?: string | null;
   rol_b2b?: string;
-} | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem('mb_sesion_usuario');
-    return raw ? JSON.parse(raw) : null;
-  } catch {
+} | null> {
+  // 1. Entorno Navegador (Client Components)
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem('mb_sesion_usuario');
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // Silencioso
+    }
     return null;
   }
+
+  // 2. Entorno Servidor Next.js (Server Components: app/*/page.tsx)
+  try {
+    const { cookies } = await import('next/headers');
+    const cookieStore = await cookies();
+    const rawCookie = cookieStore.get('obraclick_sesion')?.value;
+    if (rawCookie) {
+      return JSON.parse(decodeURIComponent(rawCookie));
+    }
+  } catch {
+    // Silencioso fuera de contexto de request
+  }
+
+  return null;
 }
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
@@ -37,27 +54,32 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     autoRefreshToken: true,
   },
   global: {
-    fetch: (input, options = {}) => {
+    fetch: async (input, options = {}) => {
       try {
-        const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        const urlStr =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+            ? input.toString()
+            : input.url;
         const urlObj = new URL(urlStr);
         const matchTabla = urlObj.pathname.match(/\/rest\/v1\/([a-zA-Z0-9_]+)$/);
         const tabla = matchTabla?.[1] || '';
 
         if (TABLAS_AISLADAS_POR_EMPRESA.has(tabla)) {
-          const sesion = obtenerSesionActivaCliente();
+          const sesion = await obtenerSesionActivaUniversal();
           const empresaId = sesion?.empresa_id;
           const metodo = String(options?.method || 'GET').toUpperCase();
 
-          // 1. Si hay empresa_id activo, filtrar lecturas/updates/deletes exclusivamente por esa empresa
           if (empresaId) {
+            // Filtrar lecturas, actualizaciones y borrados exclusivamente por la empresa activa
             if (metodo === 'GET' || metodo === 'HEAD' || metodo === 'PATCH' || metodo === 'DELETE') {
               if (!urlObj.searchParams.has('empresa_id')) {
                 urlObj.searchParams.set('empresa_id', `eq.${empresaId}`);
               }
             }
 
-            // 2. En cada INSERT (POST), inyectar automáticamente el empresa_id de la empresa logueada
+            // Inyectar empresa_id automáticamente en cada INSERT
             if (metodo === 'POST' && typeof options?.body === 'string') {
               const parsed = JSON.parse(options.body);
               const conEmpresa = Array.isArray(parsed)
@@ -69,7 +91,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
               };
             }
           } else if (sesion && sesion.rol_b2b !== 'super_admin') {
-            // Si es un usuario sin empresa vinculada (ej. demo aislada o cuenta sin ID), no exponer registros de otras empresas
+            // Cuenta nueva sin empresa_id asignado aún: devolver vacío (0 registros)
             if (metodo === 'GET' || metodo === 'HEAD') {
               urlObj.searchParams.set('empresa_id', 'eq.00000000-0000-0000-0000-000000000000');
             }
