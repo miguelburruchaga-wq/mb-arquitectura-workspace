@@ -7,6 +7,7 @@ import FondoGlobalApp from '@/components/FondoGlobalApp';
 import AuthGate from '@/components/AuthGate';
 import AgenteNexaWidget from '@/components/AgenteNexaWidget';
 import RegistroPWA from '@/components/RegistroPWA';
+import MonitorAlarmas from '@/components/MonitorAlarmas';
 import { PreferenciasProvider } from '@/components/PreferenciasProvider';
 
 const inter = Inter({ subsets: ['latin'] });
@@ -18,14 +19,14 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'ARQUITECTOS | WORKSPACE — Gestión Integral para Estudios de Arquitectura',
+  title: 'ObraClick — Gestión Integral de Obras, Acopios y Comercios',
   description:
-    'Plataforma de gestión de proyectos, obras, clientes, tareas y finanzas para estudios de arquitectura.',
-  applicationName: 'ARQUITECTOS | WORKSPACE',
+    'Plataforma de gestión de proyectos, obras, clientes, tareas, finanzas y cotizaciones entre constructoras y comercios.',
+  applicationName: 'ObraClick',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Arquitectos',
+    title: 'ObraClick',
   },
   icons: {
     icon: '/logo-mb.png',
@@ -54,6 +55,7 @@ export default function RootLayout({
         <PreferenciasProvider>
           <RegistroPWA />
           <AuthGate>
+            <MonitorAlarmas />
             <FondoGlobalApp />
             <div className="relative z-10 flex min-h-screen text-white">
               <Sidebar />

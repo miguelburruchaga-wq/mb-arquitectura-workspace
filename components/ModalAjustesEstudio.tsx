@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { usePreferencias, Idioma, Paleta } from '@/components/PreferenciasProvider';
+import { reproducirAlarmaPotente, TipoTonoAlarma } from '@/components/MonitorAlarmas';
 import {
   X,
   UserCheck,
@@ -27,6 +28,9 @@ import {
   CreditCard,
   MapPin,
   ChevronDown,
+  Bell,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 const MONEDAS_DISPONIBLES = [
@@ -40,6 +44,13 @@ const MONEDAS_DISPONIBLES = [
 ];
 
 const PAISES_DISPONIBLES = ['Argentina', 'Uruguay', 'Chile', 'España', 'México', 'Brasil'];
+
+const TONOS_ALARMA_DISPONIBLES: { id: TipoTonoAlarma; nombre: string }[] = [
+  { id: 'sirena', nombre: 'Sirena Alarma Intensa (4 pulsos)' },
+  { id: 'campana', nombre: 'Campana de Mostrador' },
+  { id: 'triple', nombre: 'Triple Tono Agudo' },
+  { id: 'industrial', nombre: 'Timbre Industrial Potente' },
+];
 
 export const ETAPAS_PROYECTO_REALES = [
   'Relevamiento y Concepto',
@@ -119,13 +130,13 @@ const PALETAS_SISTEMA: {
 
 const TEXTOS: Record<Idioma, Record<string, string>> = {
   ES: {
-    pref: 'PREFERENCIAS DEL ESTUDIO',
-    titulo: 'Ajustes de la Empresa / Estudio',
+    pref: 'PREFERENCIAS DE LA CUENTA',
+    titulo: 'Ajustes de la Empresa / Comercio',
     s1: '1. Datos e identidad de la empresa',
-    nombreEstudio: 'Nombre de la empresa / estudio',
-    titular: 'Profesional titular',
-    matricula: 'Matrícula / Registro',
-    ubicacionEmpresa: 'Ubicación / Enlace Google Maps de Mi Empresa (Depósito / Sede)',
+    nombreEstudio: 'Nombre de la empresa / comercio',
+    titular: 'Titular / Responsable',
+    matricula: 'Matrícula / Ingresos Brutos',
+    ubicacionEmpresa: 'Ubicación / Enlace Google Maps de Mi Empresa (Local / Depósito)',
     s2: '2. Idioma, país y moneda a utilizar',
     idiomaSis: 'Idioma del sistema',
     idiomaSub: 'Se aplica al instante y se sincroniza en tus dispositivos',
@@ -142,22 +153,23 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     enVivo: 'Aplicación en vivo',
     activa: '✓ Activa',
     s4: '4. Etapas, tipologías y formas de pago',
+    s4Comercio: '4. Formas de pago acordadas',
     etapasTitulo: 'Etapas de proyecto y obra',
     tipologiasTitulo: 'Tipologías de obra',
-    formasPagoTitulo: 'Formas de pago acordadas (Órdenes de Compra)',
+    formasPagoTitulo: 'Formas de pago acordadas',
     anadir: '+ Añadir',
     s5: '5. Respaldo y blindaje de datos (Copia de seguridad)',
     cerrar: 'Cerrar',
     guardar: 'Guardar ajustes',
   },
   EN: {
-    pref: 'STUDIO PREFERENCES',
-    titulo: 'Company / Studio Settings',
+    pref: 'ACCOUNT PREFERENCES',
+    titulo: 'Company / Store Settings',
     s1: '1. Company identity & details',
-    nombreEstudio: 'Company / Studio name',
-    titular: 'Owner / Lead architect',
-    matricula: 'License / Registration',
-    ubicacionEmpresa: 'Company Location / Google Maps Link (Warehouse / HQ)',
+    nombreEstudio: 'Company / Store name',
+    titular: 'Owner / Lead',
+    matricula: 'License / Tax ID',
+    ubicacionEmpresa: 'Company Location / Google Maps Link (Store / Warehouse)',
     s2: '2. Language, country & currency',
     idiomaSis: 'System language',
     idiomaSub: 'Applies instantly and syncs across your devices',
@@ -174,21 +186,22 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     enVivo: 'Live preview',
     activa: '✓ Active',
     s4: '4. Project stages, building types & payment terms',
+    s4Comercio: '4. Agreed payment terms',
     etapasTitulo: 'Project & construction stages',
     tipologiasTitulo: 'Project typologies',
-    formasPagoTitulo: 'Agreed payment methods (Purchase Orders)',
+    formasPagoTitulo: 'Agreed payment methods',
     anadir: '+ Add',
     s5: '5. Data backup & security',
     cerrar: 'Close',
     guardar: 'Save settings',
   },
   PT: {
-    pref: 'PREFERÊNCIAS DO ESCRITÓRIO',
-    titulo: 'Configurações da Empresa / Escritório',
+    pref: 'PREFERÊNCIAS DA CONTA',
+    titulo: 'Configurações da Empresa / Comércio',
     s1: '1. Dados e identidade da empresa',
-    nombreEstudio: 'Nome da empresa / escritório',
-    titular: 'Profissional titular',
-    matricula: 'Registro / CAU',
+    nombreEstudio: 'Nome da empresa / comércio',
+    titular: 'Titular / Responsável',
+    matricula: 'Registro / Inscrição',
     ubicacionEmpresa: 'Localização / Link Google Maps da Minha Empresa',
     s2: '2. Idioma, país e moeda',
     idiomaSis: 'Idioma do sistema',
@@ -206,9 +219,10 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     enVivo: 'Aplicação ao vivo',
     activa: '✓ Ativa',
     s4: '4. Etapas, tipologias e formas de pagamento',
+    s4Comercio: '4. Formas de pagamento acordadas',
     etapasTitulo: 'Etapas de projeto e obra',
     tipologiasTitulo: 'Tipologias de obra',
-    formasPagoTitulo: 'Formas de pagamento acordadas (Ordens de Compra)',
+    formasPagoTitulo: 'Formas de pagamento acordadas',
     anadir: '+ Adicionar',
     s5: '5. Backup e segurança de dados',
     cerrar: 'Fechar',
@@ -238,6 +252,7 @@ export default function ModalAjustesEstudio({
   const t = TEXTOS[idioma];
   const [montado, setMontado] = useState(false);
 
+  const [esComercio, setEsComercio] = useState(false);
   const [nombreEstudio, setNombreEstudio] = useState('');
   const [titular, setTitular] = useState('');
   const [matricula, setMatricula] = useState('');
@@ -254,16 +269,21 @@ export default function ModalAjustesEstudio({
   const [descargando, setDescargando] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const [dropAbierto, setDropAbierto] = useState<null | 'pais' | 'moneda'>(null);
+  const [dropAbierto, setDropAbierto] = useState<null | 'pais' | 'moneda' | 'tono'>(null);
   const refContenedor = useRef<HTMLDivElement>(null);
 
-  // Campos fiscales limpios (sin CUIT ni fecha precargada)
+  // Seguridad PIN Finanzas + Facturación Electrónica
   const [esTitularSesion, setEsTitularSesion] = useState(true);
   const [cuitEstudio, setCuitEstudio] = useState('');
   const [cbuEstudio, setCbuEstudio] = useState('');
   const [aliasEstudio, setAliasEstudio] = useState('');
   const [inicioActividades, setInicioActividades] = useState('');
   const [pinFinanzas, setPinFinanzas] = useState('');
+
+  // 7. Notificaciones / Recordatorios y Alarma Sonora
+  const [sonidoAlarmaActivo, setSonidoAlarmaActivo] = useState(true);
+  const [volumenAlarma, setVolumenAlarma] = useState(100);
+  const [tonoAlarma, setTonoAlarma] = useState<TipoTonoAlarma>('sirena');
 
   useEffect(() => {
     setMontado(true);
@@ -296,6 +316,8 @@ export default function ModalAjustesEstudio({
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
       const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
 
+      setEsComercio(sesion?.rol_b2b === 'comercio');
+
       if (sesion) {
         const rolSis = String(sesion?.rol_sistema || 'Titular').toLowerCase();
         setEsTitularSesion(
@@ -306,6 +328,14 @@ export default function ModalAjustesEstudio({
       } else {
         setEsTitularSesion(true);
       }
+
+      // Cargar preferencias de alarma
+      const savedSonido = localStorage.getItem('obraclick_alarma_sonido');
+      setSonidoAlarmaActivo(savedSonido !== '0');
+      const savedVol = localStorage.getItem('obraclick_alarma_volumen');
+      setVolumenAlarma(savedVol !== null ? Number(savedVol) : 100);
+      const savedTono = localStorage.getItem('obraclick_alarma_tono') as TipoTonoAlarma | null;
+      if (savedTono) setTonoAlarma(savedTono);
 
       const claveStorage = obtenerClaveAjustes();
       const guardado = localStorage.getItem(claveStorage);
@@ -340,7 +370,6 @@ export default function ModalAjustesEstudio({
         setInicioActividades(parsed.inicioActividades || '');
         setPinFinanzas(parsed.pinFinanzas || '');
       } else {
-        // Empresa nueva: todo vacío excepto su nombre y titular
         setNombreEstudio(sesion?.empresa_nombre || '');
         setTitular(sesion?.nombre || '');
         setMatricula('');
@@ -351,9 +380,7 @@ export default function ModalAjustesEstudio({
         setInicioActividades('');
         setPinFinanzas('');
       }
-    } catch {
-      // Silencioso
-    }
+    } catch {}
   }, [abierto]);
 
   if (!abierto || !montado) return null;
@@ -381,9 +408,7 @@ export default function ModalAjustesEstudio({
         })
       );
       window.dispatchEvent(new Event('mb_ajustes_actualizados'));
-    } catch {
-      // Silencioso
-    }
+    } catch {}
   };
 
   const agregarMoneda = (codigo: string) => {
@@ -561,6 +586,11 @@ export default function ModalAjustesEstudio({
       localStorage.setItem(claveStorage, JSON.stringify(payload));
       if (estudioLimpio) localStorage.setItem('mb_estudio_nombre', estudioLimpio);
 
+      // Guardar preferencias de alarma
+      localStorage.setItem('obraclick_alarma_sonido', sonidoAlarmaActivo ? '1' : '0');
+      localStorage.setItem('obraclick_alarma_volumen', String(volumenAlarma));
+      localStorage.setItem('obraclick_alarma_tono', tonoAlarma);
+
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
       if (sesionRaw) {
         const sesion = JSON.parse(sesionRaw);
@@ -586,9 +616,7 @@ export default function ModalAjustesEstudio({
       }
 
       window.dispatchEvent(new Event('mb_ajustes_actualizados'));
-    } catch {
-      // Silencioso
-    }
+    } catch {}
 
     mostrarToast('Ajustes guardados correctamente');
     router.refresh();
@@ -596,6 +624,7 @@ export default function ModalAjustesEstudio({
   };
 
   const monedaPrincipalInfo = MONEDAS_DISPONIBLES.find((m) => m.codigo === monedaPrincipal);
+  const tonoActualInfo = TONOS_ALARMA_DISPONIBLES.find((tn) => tn.id === tonoAlarma);
 
   return createPortal(
     <div
@@ -613,7 +642,9 @@ export default function ModalAjustesEstudio({
             <div className="text-[10px] font-extrabold tracking-widest uppercase text-[#EAB308]">
               {t.pref}
             </div>
-            <h2 className="text-xl font-extrabold text-white mt-0.5">{t.titulo}</h2>
+            <h2 className="text-xl font-extrabold text-white mt-0.5">
+              {esComercio ? 'Configuración del Comercio' : t.titulo}
+            </h2>
           </div>
           <button
             type="button"
@@ -641,7 +672,7 @@ export default function ModalAjustesEstudio({
                   type="text"
                   value={nombreEstudio}
                   onChange={(e) => setNombreEstudio(e.target.value)}
-                  placeholder="Nombre de tu empresa"
+                  placeholder="Nombre comercial"
                   className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                 />
               </div>
@@ -665,7 +696,7 @@ export default function ModalAjustesEstudio({
                   type="text"
                   value={matricula}
                   onChange={(e) => setMatricula(e.target.value)}
-                  placeholder="Ej. CPAU / CAPBA XX.XXX"
+                  placeholder={esComercio ? 'N° Ingresos Brutos / Habilitación' : 'Ej. CPAU / CAPBA XX.XXX'}
                   className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                 />
               </div>
@@ -680,12 +711,9 @@ export default function ModalAjustesEstudio({
                 type="text"
                 value={ubicacionEmpresa}
                 onChange={(e) => setUbicacionEmpresa(e.target.value)}
-                placeholder="Dirección o enlace de Google Maps de tu sede / depósito"
+                placeholder="Dirección o enlace de Google Maps de tu local / depósito"
                 className="w-full bg-[#1A1A1A] border border-[#D4EE36]/40 focus:border-[#D4EE36] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none"
               />
-              <p className="text-[11px] text-gray-400 mt-1">
-                Esta ubicación se carga automáticamente cuando elegís &ldquo;Ubicación de Mi Empresa&rdquo; en una Compulsa de Precios.
-              </p>
             </div>
           </section>
 
@@ -963,120 +991,125 @@ export default function ModalAjustesEstudio({
             </div>
           </section>
 
-          {/* 4. ETAPAS, TIPOLOGÍAS DE OBRA Y FORMAS DE PAGO */}
+          {/* 4. FORMAS DE PAGO (PARA COMERCIO SOLO MUESTRA FORMAS DE PAGO ACORDADAS) */}
           <section className="space-y-4">
             <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
-              <Layers className="w-4 h-4 text-[#EAB308]" /> {t.s4}
+              <Layers className="w-4 h-4 text-[#EAB308]" /> {esComercio ? t.s4Comercio : t.s4}
             </h3>
 
-            <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
-              <div className="flex flex-wrap justify-between items-center gap-2">
-                <span className="text-xs font-bold text-white">{t.etapasTitulo}</span>
-                <button
-                  type="button"
-                  onClick={restablecerEtapasReales}
-                  className="text-[11px] font-bold text-gray-400 hover:text-[#EAB308] inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" /> Restablecer etapas originales (7)
-                </button>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {etapas.map((et, idx) => (
-                  <div
-                    key={et}
-                    className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-2 text-xs inline-flex items-center gap-2"
-                  >
-                    <span className="text-[#EAB308] font-bold">
-                      {String(idx + 1).padStart(2, '0')}.
-                    </span>
-                    <span className="text-white font-semibold">{et}</span>
-                    {etapas.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => eliminarEtapa(et)}
-                        className="text-gray-500 hover:text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+            {!esComercio && (
+              <>
+                <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <span className="text-xs font-bold text-white">{t.etapasTitulo}</span>
+                    <button
+                      type="button"
+                      onClick={restablecerEtapasReales}
+                      className="text-[11px] font-bold text-gray-400 hover:text-[#EAB308] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" /> Restablecer etapas originales (7)
+                    </button>
                   </div>
-                ))}
-              </div>
 
-              <div className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  value={nuevaEtapa}
-                  onChange={(e) => setNuevaEtapa(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      agregarEtapa();
-                    }
-                  }}
-                  placeholder="Nueva etapa (ej. Interiorismo y Mobiliario)"
-                  className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
-                />
-                <button
-                  type="button"
-                  onClick={agregarEtapa}
-                  className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  {t.anadir}
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
-              <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-[#EAB308]" /> {t.tipologiasTitulo}
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {tipologias.map((tip) => (
-                  <span
-                    key={tip}
-                    className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-1.5 text-xs text-gray-200 inline-flex items-center gap-2"
-                  >
-                    {tip}
-                    {tipologias.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => eliminarTipologia(tip)}
-                        className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                  <div className="flex flex-wrap gap-2">
+                    {etapas.map((et, idx) => (
+                      <div
+                        key={et}
+                        className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-2 text-xs inline-flex items-center gap-2"
                       >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
+                        <span className="text-[#EAB308] font-bold">
+                          {String(idx + 1).padStart(2, '0')}.
+                        </span>
+                        <span className="text-white font-semibold">{et}</span>
+                        {etapas.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => eliminarEtapa(et)}
+                            className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
 
-              <div className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  value={nuevaTipologia}
-                  onChange={(e) => setNuevaTipologia(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      agregarTipologia();
-                    }
-                  }}
-                  placeholder="Nueva tipología (ej. Diseño de Exteriores)"
-                  className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
-                />
-                <button
-                  type="button"
-                  onClick={agregarTipologia}
-                  className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  {t.anadir}
-                </button>
-              </div>
-            </div>
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={nuevaEtapa}
+                      onChange={(e) => setNuevaEtapa(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          agregarEtapa();
+                        }
+                      }}
+                      placeholder="Nueva etapa (ej. Interiorismo y Mobiliario)"
+                      className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={agregarEtapa}
+                      className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      {t.anadir}
+                    </button>
+                  </div>
+                </div>
 
+                <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
+                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-[#EAB308]" /> {t.tipologiasTitulo}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {tipologias.map((tip) => (
+                      <span
+                        key={tip}
+                        className="bg-[#141414] border border-gray-800 rounded-xl px-3 py-1.5 text-xs text-gray-200 inline-flex items-center gap-2"
+                      >
+                        {tip}
+                        {tipologias.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => eliminarTipologia(tip)}
+                            className="text-gray-500 hover:text-rose-400 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={nuevaTipologia}
+                      onChange={(e) => setNuevaTipologia(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          agregarTipologia();
+                        }
+                      }}
+                      placeholder="Nueva tipología (ej. Diseño de Exteriores)"
+                      className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={agregarTipologia}
+                      className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      {t.anadir}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Formas de Pago Acordadas (siempre visible para Empresas y Comercios) */}
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1122,7 +1155,7 @@ export default function ModalAjustesEstudio({
                       agregarFormaPago();
                     }
                   }}
-                  placeholder="Nueva forma de pago (ej. Transferencia 45 días / Acopio)"
+                  placeholder="Nueva forma de pago (ej. Transferencia 45 días / E-Cheq)"
                   className="flex-1 bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-gray-500"
                 />
                 <button
@@ -1144,7 +1177,7 @@ export default function ModalAjustesEstudio({
 
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 flex flex-wrap justify-between items-center gap-4">
               <div className="max-w-md text-xs text-gray-400">
-                Descargá una copia completa en formato .JSON con todos los datos de tu empresa.
+                Descargá una copia completa en formato .JSON con todos los datos de tu cuenta.
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1164,7 +1197,7 @@ export default function ModalAjustesEstudio({
             </div>
           </section>
 
-          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA (CAMPOS VACÍOS) */}
+          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA */}
           {esTitularSesion && (
             <section className="space-y-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
@@ -1192,7 +1225,7 @@ export default function ModalAjustesEstudio({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      CUIT de la Empresa (Emisor)
+                      CUIT (Emisor)
                     </label>
                     <input
                       type="text"
@@ -1220,7 +1253,7 @@ export default function ModalAjustesEstudio({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      CBU de la Empresa (Obligatorio para FCE MiPyME)
+                      CBU Bancario (Obligatorio para FCE MiPyME)
                     </label>
                     <input
                       type="text"
@@ -1250,6 +1283,116 @@ export default function ModalAjustesEstudio({
               </div>
             </section>
           )}
+
+          {/* 7. NOTIFICACIONES / RECORDATORIOS (SONIDO Y VOLUMEN DE ALARMA) */}
+          <section className="space-y-4">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
+              <Bell className="w-4 h-4 text-[#D4EE36]" /> 7. Notificaciones / Recordatorios y Alarma Sonora
+            </h3>
+
+            <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold text-white">
+                    Alarma sonora continua al recibir nuevos pedidos o consultas
+                  </div>
+                  <div className="text-[11px] text-gray-400 mt-0.5">
+                    Suena de forma repetida hasta que detengas la alerta o ingreses a responder
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !sonidoAlarmaActivo;
+                    setSonidoAlarmaActivo(next);
+                    if (next) reproducirAlarmaPotente(volumenAlarma || 100, tonoAlarma);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
+                    sonidoAlarmaActivo
+                      ? 'bg-[#D4EE36] border-[#D4EE36] text-black'
+                      : 'bg-[#141414] border-gray-700 text-rose-400'
+                  }`}
+                >
+                  {sonidoAlarmaActivo ? (
+                    <>
+                      <Volume2 className="w-4 h-4" /> Sonido Activado
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-4 h-4" /> Silenciado
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-800">
+                {/* Selector de sonido con estética imagen 3 */}
+                <div className={`relative ${dropAbierto === 'tono' ? 'z-[200]' : 'z-30'}`}>
+                  <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                    Tipo de sonido de alarma
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setDropAbierto((prev) => (prev === 'tono' ? null : 'tono'))}
+                    className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-2xl px-4 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="truncate">{tonoActualInfo?.nombre}</span>
+                    <ChevronDown className="w-4 h-4 text-gray-400" />
+                  </button>
+                  {dropAbierto === 'tono' && (
+                    <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
+                      {TONOS_ALARMA_DISPONIBLES.map((tn) => (
+                        <button
+                          key={tn.id}
+                          type="button"
+                          onClick={() => {
+                            setTonoAlarma(tn.id);
+                            setDropAbierto(null);
+                            reproducirAlarmaPotente(volumenAlarma || 100, tn.id);
+                          }}
+                          className={`w-full px-4 py-2 text-left text-xs font-extrabold hover:bg-white/5 cursor-pointer ${
+                            tonoAlarma === tn.id ? 'text-[#D4EE36]' : 'text-white'
+                          }`}
+                        >
+                          {tn.nombre}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Control de volumen + Botón Probar */}
+                <div>
+                  <div className="flex justify-between items-center mb-1.5">
+                    <label className="text-xs font-semibold text-gray-300">
+                      Volumen de alarma: <strong className="text-[#D4EE36]">{volumenAlarma}%</strong>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => reproducirAlarmaPotente(volumenAlarma || 100, tonoAlarma)}
+                      className="px-2.5 py-1 rounded-lg bg-[#EAB308] hover:bg-[#CA9A04] text-black text-[11px] font-extrabold cursor-pointer"
+                    >
+                      Probar sonido ahora
+                    </button>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={sonidoAlarmaActivo ? volumenAlarma : 0}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setVolumenAlarma(val);
+                      if (val > 0 && !sonidoAlarmaActivo) setSonidoAlarmaActivo(true);
+                    }}
+                    className="w-full accent-[#D4EE36] cursor-pointer mt-2"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
         {/* PIE FIJO */}

@@ -40,6 +40,7 @@ const MENU_ITEMS_COMPLETO = [
 
 const MENU_ITEMS_COMERCIO = [
   { href: '/compras', label: 'Portal de Comercios', shortLabel: 'Pedidos', icon: Store },
+  { href: '/finanzas', label: 'Finanzas y Facturación', shortLabel: 'Finanzas', icon: CircleDollarSign },
   { href: '/equipo', label: 'Equipo Mostrador', shortLabel: 'Equipo', icon: UserCheck },
 ];
 
@@ -97,9 +98,7 @@ export default function Sidebar() {
           parsedUser.rol_b2b || determinarRolB2B(parsedUser.email, parsedUser.tipo_acceso);
         setUsuario({ ...parsedUser, rol_b2b: rolDetectado });
       }
-    } catch {
-      // Silencioso
-    }
+    } catch {}
   };
 
   useEffect(() => {
@@ -137,7 +136,7 @@ export default function Sidebar() {
     if (rolActual === 'comercio') {
       return esTitular
         ? MENU_ITEMS_COMERCIO
-        : MENU_ITEMS_COMERCIO.filter((i) => i.href !== '/equipo');
+        : MENU_ITEMS_COMERCIO.filter((i) => i.href !== '/equipo' && i.href !== '/finanzas');
     }
 
     let base = esSuperAdmin
@@ -151,13 +150,11 @@ export default function Sidebar() {
     return base;
   }, [rolActual, esSuperAdmin, esTitular]);
 
-  // Cierre de sesión definitivo (espera Supabase OAuth signOut, limpia cookies y storage)
   const manejarSalir = async () => {
     if (saliendo) return;
     setSaliendo(true);
     try {
       localStorage.removeItem('mb_sesion_usuario');
-      // Limpiar posibles tokens de Supabase Auth en localStorage
       Object.keys(localStorage).forEach((k) => {
         if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
           localStorage.removeItem(k);
@@ -165,9 +162,7 @@ export default function Sidebar() {
       });
       document.cookie = 'obraclick_sesion=; path=/; max-age=0; SameSite=Lax';
       await supabase.auth.signOut({ scope: 'global' });
-    } catch {
-      // Continúa igual
-    }
+    } catch {}
     cerrarSesionAuthGate();
     window.location.href = '/';
   };
@@ -255,25 +250,27 @@ export default function Sidebar() {
       </div>
 
       <div className="pt-3 border-t border-white/10 space-y-1.5">
-        {esTitular && rolActual !== 'comercio' && (
+        {esTitular && (
           <>
-            <Link
-              href="/papelera"
-              className={`flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                pathname.startsWith('/papelera')
-                  ? 'bg-white/10 text-white'
-                  : 'text-gray-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <Trash2 className="w-4 h-4" /> Papelera
-              </span>
-              {cantidadPapelera > 0 && (
-                <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">
-                  {cantidadPapelera}
+            {rolActual !== 'comercio' && (
+              <Link
+                href="/papelera"
+                className={`flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                  pathname.startsWith('/papelera')
+                    ? 'bg-white/10 text-white'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Trash2 className="w-4 h-4" /> Papelera
                 </span>
-              )}
-            </Link>
+                {cantidadPapelera > 0 && (
+                  <span className="bg-rose-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full">
+                    {cantidadPapelera}
+                  </span>
+                )}
+              </Link>
+            )}
 
             <button
               type="button"
@@ -367,24 +364,26 @@ export default function Sidebar() {
             );
           })}
 
-          {esTitular && rolActual !== 'comercio' && (
+          {esTitular && (
             <>
-              <Link
-                href="/papelera"
-                className={`relative flex flex-col items-center justify-center min-w-[64px] px-2.5 py-2 rounded-2xl text-[10px] font-bold transition-all flex-shrink-0 ${
-                  pathname.startsWith('/papelera')
-                    ? 'bg-[#D4EE36] text-black shadow-md'
-                    : 'text-gray-300 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Trash2 className="w-4 h-4 mb-1" />
-                <span>Papelera</span>
-                {cantidadPapelera > 0 && (
-                  <span className="absolute top-1 right-2 bg-[#D4EE36] text-black border border-black text-[9px] font-extrabold px-1.5 rounded-full">
-                    {cantidadPapelera}
-                  </span>
-                )}
-              </Link>
+              {rolActual !== 'comercio' && (
+                <Link
+                  href="/papelera"
+                  className={`relative flex flex-col items-center justify-center min-w-[64px] px-2.5 py-2 rounded-2xl text-[10px] font-bold transition-all flex-shrink-0 ${
+                    pathname.startsWith('/papelera')
+                      ? 'bg-[#D4EE36] text-black shadow-md'
+                      : 'text-gray-300 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <Trash2 className="w-4 h-4 mb-1" />
+                  <span>Papelera</span>
+                  {cantidadPapelera > 0 && (
+                    <span className="absolute top-1 right-2 bg-[#D4EE36] text-black border border-black text-[9px] font-extrabold px-1.5 rounded-full">
+                      {cantidadPapelera}
+                    </span>
+                  )}
+                </Link>
+              )}
 
               <button
                 type="button"
