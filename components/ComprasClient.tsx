@@ -119,6 +119,7 @@ export default function ComprasClient({
   const { usuario } = useAuth();
   const rolB2B = usuario?.rol_b2b || determinarRolB2B(usuario?.email, usuario?.tipo_acceso);
   const esModoComercio = rolB2B === 'comercio';
+  const esSuperAdmin = rolB2B === 'super_admin';
 
   const [montado, setMontado] = useState(false);
   const [compras, setCompras] = useState<any[]>(comprasIniciales);
@@ -168,9 +169,7 @@ export default function ComprasClient({
 
   useEffect(() => {
     setMontado(true);
-    if (!comprasIniciales || comprasIniciales.length === 0) {
-      recargarSoloComprasLivianas();
-    }
+    recargarSoloComprasLivianas();
   }, []);
 
   useEffect(() => {
@@ -178,11 +177,11 @@ export default function ComprasClient({
   }, [comprasIniciales]);
 
   useEffect(() => {
-    if (Array.isArray(proyectos) && proyectos.length > 0) setListaProyectos(proyectos);
+    if (Array.isArray(proyectos)) setListaProyectos(proyectos);
   }, [proyectos]);
 
   useEffect(() => {
-    if (Array.isArray(proveedores) && proveedores.length > 0) setListaProveedores(proveedores);
+    if (Array.isArray(proveedores)) setListaProveedores(proveedores);
   }, [proveedores]);
 
   const mostrarToast = (msg: string) => {
@@ -571,7 +570,7 @@ export default function ComprasClient({
     return `conic-gradient(${segmentos.join(', ')})`;
   }, [resumenPorProveedor]);
 
-  // VISTA EXCLUSIVA PARA COMERCIOS / PROVEEDORES (silvanacardozo1984@gmail.com)
+  // VISTA EXCLUSIVA PARA COMERCIOS / PROVEEDORES (SOLO COTIZAR, NO PEDIDOS)
   if (esModoComercio) {
     return (
       <div className="min-h-screen text-white p-4 sm:p-8 font-sans">
@@ -589,8 +588,9 @@ export default function ComprasClient({
           solicitudesIniciales={solicitudesIniciales}
           cotizacionesIniciales={cotizacionesIniciales}
           proyectos={listaProyectos}
-          soloComercio={true}
-          nombreComercioLogueado={usuario?.nombre || ''}
+          rolB2B="comercio"
+          empresaIdActiva={usuario?.empresa_id || null}
+          nombreEmpresaActiva={usuario?.empresa_nombre || usuario?.nombre || ''}
           onNotificar={(msg) => {
             mostrarToast(msg);
             router.refresh();
@@ -621,7 +621,7 @@ export default function ComprasClient({
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Compras y Pedidos</h1>
           <p className="text-xs text-gray-400 mt-1">
-            Órdenes de compra, compulsa B2B con comercios, acopios, consultas de stock y facturas vinculadas a proyectos
+            Órdenes de compra, pedidos de cotización, acopios, consultas de stock y facturas vinculadas a proyectos
           </p>
         </div>
 
@@ -687,7 +687,7 @@ export default function ComprasClient({
             onClick={() => setVista('compulsa')}
             className="px-3 py-2 rounded-xl bg-[#D4EE36] text-black text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Scale className="w-3.5 h-3.5" /> Compulsa B2B
+            <Scale className="w-3.5 h-3.5" /> Pedidos de Cotización
           </button>
 
           <button
@@ -710,6 +710,9 @@ export default function ComprasClient({
             solicitudesIniciales={solicitudesIniciales}
             cotizacionesIniciales={cotizacionesIniciales}
             proyectos={listaProyectos}
+            rolB2B={rolB2B}
+            empresaIdActiva={usuario?.empresa_id || null}
+            nombreEmpresaActiva={usuario?.empresa_nombre || ''}
             onNotificar={(msg) => {
               mostrarToast(msg);
               router.refresh();
@@ -916,7 +919,8 @@ export default function ComprasClient({
                   : 'text-[#D4EE36] hover:bg-white/5'
               }`}
             >
-              <Scale className="w-3.5 h-3.5" /> Compulsa y Portal B2B
+              <Scale className="w-3.5 h-3.5" />{' '}
+              {esSuperAdmin ? 'Compulsa y App Maestra' : 'Pedidos de Cotización'}
             </button>
           </div>
         </div>
@@ -1656,13 +1660,16 @@ export default function ComprasClient({
           />
         )}
 
-        {/* VISTA 6: COMPULSA DE PRECIOS Y PORTAL B2B MULTI-EMPRESA */}
+        {/* VISTA 6: COMPULSA / PEDIDOS DE COTIZACIÓN */}
         {vista === 'compulsa' && (
           <ModuloCompulsaYComercios
             empresasIniciales={empresasIniciales}
             solicitudesIniciales={solicitudesIniciales}
             cotizacionesIniciales={cotizacionesIniciales}
             proyectos={listaProyectos}
+            rolB2B={rolB2B}
+            empresaIdActiva={usuario?.empresa_id || null}
+            nombreEmpresaActiva={usuario?.empresa_nombre || ''}
             onNotificar={(msg) => {
               mostrarToast(msg);
               router.refresh();

@@ -5,33 +5,10 @@ import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { extraerItemsPresupuestoPdf } from '@/lib/leerFacturaPdf';
 import {
-  Scale,
-  Store,
-  Building2,
-  Plus,
-  Trash2,
-  X,
-  Upload,
-  Loader2,
-  CheckCircle2,
-  ShieldCheck,
-  Award,
-  Truck,
-  CreditCard,
-  Clock,
-  ClipboardCopy,
-  FileCheck,
-  MessageSquare,
-  Send,
-  FileSpreadsheet,
-  Sparkles,
-  MapPin,
-  AlertCircle,
-  ChevronDown,
-  MessageCircle,
-  Mail,
-  Copy,
-  Crown,
+  Scale, Store, Building2, Plus, Trash2, X, Upload, Loader2, CheckCircle2,
+  ShieldCheck, Award, Truck, CreditCard, Clock, ClipboardCopy, FileCheck,
+  MessageSquare, Send, FileSpreadsheet, Sparkles, MapPin, AlertCircle,
+  ChevronDown, MessageCircle, Mail, Copy, Crown,
 } from 'lucide-react';
 
 export interface ItemSolicitudRfq {
@@ -95,33 +72,24 @@ function parsearTextoWhatsAppAItems(textoRaw: string): ItemSolicitudRfq[] {
     .map((l) => l.replace(/^[\s•\-*–—>]+/, '').trim())
     .filter((l) => l.length > 0);
 
-  const unidadesConocidas =
+  const unidadesRegex =
     /^(bolsas?|bolsa|barras?|barra|m3|m2|mts?|metros?|unidades?|unidad|c\/u|un|u|cajas?|caja|latas?|lata|baldes?|balde|rollos?|rollo|placas?|placa|caños?|caño|kg|kilos?|litros?|lts?|pallets?|pallet|bolsones?|bolson)$/i;
 
   const resultado: ItemSolicitudRfq[] = [];
-
   lineas.forEach((linea, idx) => {
     const matchInicio = linea.match(/^(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(.*)$/i);
     if (matchInicio) {
       const cant = parseFloat(matchInicio[1].replace(',', '.')) || 1;
       const resto = matchInicio[2].trim();
       if (!resto) return;
-
       const palabras = resto.split(/\s+/);
       let unidad = 'C/U';
       let descripcion = resto;
-
-      if (palabras.length >= 2 && unidadesConocidas.test(palabras[0])) {
+      if (palabras.length >= 2 && unidadesRegex.test(palabras[0])) {
         unidad = palabras[0].toUpperCase();
         descripcion = palabras.slice(1).join(' ');
       }
-
-      resultado.push({
-        id: `wa-${Date.now()}-${idx}`,
-        cantidad: cant,
-        unidad,
-        descripcion,
-      });
+      resultado.push({ id: `wa-${Date.now()}-${idx}`, cantidad: cant, unidad, descripcion });
       return;
     }
 
@@ -130,138 +98,99 @@ function parsearTextoWhatsAppAItems(textoRaw: string): ItemSolicitudRfq[] {
       const desc = matchFinal[1].trim();
       const cant = parseFloat(matchFinal[2].replace(',', '.')) || 1;
       const unRaw = (matchFinal[3] || '').trim();
-      const unidad = unRaw && unidadesConocidas.test(unRaw) ? unRaw.toUpperCase() : 'C/U';
-
-      resultado.push({
-        id: `wa-${Date.now()}-${idx}`,
-        cantidad: cant,
-        unidad,
-        descripcion: desc,
-      });
+      const unidad = unRaw && unidadesRegex.test(unRaw) ? unRaw.toUpperCase() : 'C/U';
+      resultado.push({ id: `wa-${Date.now()}-${idx}`, cantidad: cant, unidad, descripcion: desc });
       return;
     }
 
-    resultado.push({
-      id: `wa-${Date.now()}-${idx}`,
-      cantidad: 1,
-      unidad: 'C/U',
-      descripcion: linea,
-    });
+    resultado.push({ id: `wa-${Date.now()}-${idx}`, cantidad: 1, unidad: 'C/U', descripcion: linea });
   });
-
   return resultado;
 }
 
 async function extraerItemsDesdeExcelOCsv(file: File): Promise<ItemSolicitudRfq[]> {
   const nombre = file.name.toLowerCase();
-
   if (nombre.endsWith('.csv') || file.type === 'text/csv') {
     const texto = await file.text();
     const lineas = texto.split(/\r?\n/).filter((l) => l.trim().length > 0);
     const items: ItemSolicitudRfq[] = [];
-
     lineas.forEach((linea, idx) => {
       const sep = linea.includes(';') ? ';' : ',';
       const cols = linea.split(sep).map((c) => c.replace(/^["']|["']$/g, '').trim());
-      if (cols.length === 0) return;
-
       const numColIdx = cols.findIndex((c) => /^\d+(?:[.,]\d+)?$/.test(c));
-      if (idx === 0 && numColIdx === -1) return;
-
-      if (numColIdx !== -1) {
-        const cant = parseFloat(cols[numColIdx].replace(',', '.')) || 1;
-        const otrasCols = cols.filter((_, i) => i !== numColIdx && _.length > 0);
-        const unidadCol = otrasCols.find((c) => c.length <= 8 && /^[a-zA-Z/²³]+$/.test(c));
-        const descCol =
-          otrasCols.find((c) => c !== unidadCol) || otrasCols[0] || `Ítem ${idx + 1}`;
-
-        items.push({
-          id: `csv-${Date.now()}-${idx}`,
-          cantidad: cant,
-          unidad: (unidadCol || 'C/U').toUpperCase(),
-          descripcion: descCol,
-        });
-      }
+      if ((idx === 0 && numColIdx === -1) || numColIdx === -1) return;
+      const cant = parseFloat(cols[numColIdx].replace(',', '.')) || 1;
+      const otras = cols.filter((_, i) => i !== numColIdx && _.length > 0);
+      const unidadCol = otras.find((c) => c.length <= 8 && /^[a-zA-Z/²³]+$/.test(c));
+      const descCol = otras.find((c) => c !== unidadCol) || otras[0] || `Ítem ${idx + 1}`;
+      items.push({
+        id: `csv-${Date.now()}-${idx}`,
+        cantidad: cant,
+        unidad: (unidadCol || 'C/U').toUpperCase(),
+        descripcion: descCol,
+      });
     });
-
     return items;
   }
 
   const buffer = await file.arrayBuffer();
   const bytes = new Uint8Array(buffer);
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return [];
 
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    try {
-      const entradas = await leerEntradasZip(bytes);
-      const sharedStringsXml = entradas['xl/sharedStrings.xml'] || '';
-      const sheet1Xml =
-        entradas['xl/worksheets/sheet1.xml'] ||
-        Object.entries(entradas).find(([k]) => k.startsWith('xl/worksheets/sheet'))?.[1] ||
-        '';
+  try {
+    const entradas = await leerEntradasZip(bytes);
+    const sharedStringsXml = entradas['xl/sharedStrings.xml'] || '';
+    const sheet1Xml =
+      entradas['xl/worksheets/sheet1.xml'] ||
+      Object.entries(entradas).find(([k]) => k.startsWith('xl/worksheets/sheet'))?.[1] ||
+      '';
 
-      const sharedStrings: string[] = [];
-      if (sharedStringsXml) {
-        const docSs = new DOMParser().parseFromString(sharedStringsXml, 'application/xml');
-        const siNodes = Array.from(docSs.getElementsByTagName('si'));
-        for (const si of siNodes) {
-          const tNodes = Array.from(si.getElementsByTagName('t'));
-          sharedStrings.push(tNodes.map((t) => t.textContent || '').join(''));
-        }
+    const sharedStrings: string[] = [];
+    if (sharedStringsXml) {
+      const docSs = new DOMParser().parseFromString(sharedStringsXml, 'application/xml');
+      for (const si of Array.from(docSs.getElementsByTagName('si'))) {
+        sharedStrings.push(
+          Array.from(si.getElementsByTagName('t'))
+            .map((t) => t.textContent || '')
+            .join('')
+        );
       }
-
-      if (sheet1Xml) {
-        const docSheet = new DOMParser().parseFromString(sheet1Xml, 'application/xml');
-        const rows = Array.from(docSheet.getElementsByTagName('row'));
-        const items: ItemSolicitudRfq[] = [];
-
-        rows.forEach((row, rIdx) => {
-          const cells = Array.from(row.getElementsByTagName('c'));
-          const valores: string[] = [];
-
-          for (const c of cells) {
-            const tipo = c.getAttribute('t');
-            const vNode = c.getElementsByTagName('v')[0];
-            const isNode = c.getElementsByTagName('is')[0];
-            let val = '';
-
-            if (tipo === 's' && vNode?.textContent) {
-              val = sharedStrings[parseInt(vNode.textContent, 10)] || '';
-            } else if (tipo === 'inlineStr' && isNode) {
-              val = isNode.textContent || '';
-            } else if (vNode?.textContent) {
-              val = vNode.textContent;
-            }
-            if (val.trim()) valores.push(val.trim());
-          }
-
-          if (valores.length === 0) return;
-          const numVal = valores.find((v) => /^\d+(?:[.,]\d+)?$/.test(v));
-          if (rIdx === 0 && !numVal) return;
-
-          if (numVal) {
-            const cant = parseFloat(numVal.replace(',', '.')) || 1;
-            const textos = valores.filter((v) => v !== numVal);
-            const unidad = textos.find((t) => t.length <= 8 && /^[a-zA-Z/²³]+$/.test(t));
-            const desc = textos.find((t) => t !== unidad) || textos[0] || '';
-            if (desc) {
-              items.push({
-                id: `xlsx-${Date.now()}-${rIdx}`,
-                cantidad: cant,
-                unidad: (unidad || 'C/U').toUpperCase(),
-                descripcion: desc,
-              });
-            }
-          }
-        });
-
-        return items;
-      }
-    } catch {
-      // Silencioso
     }
-  }
 
-  return [];
+    if (!sheet1Xml) return [];
+    const docSheet = new DOMParser().parseFromString(sheet1Xml, 'application/xml');
+    const items: ItemSolicitudRfq[] = [];
+    Array.from(docSheet.getElementsByTagName('row')).forEach((row, rIdx) => {
+      const valores: string[] = [];
+      for (const c of Array.from(row.getElementsByTagName('c'))) {
+        const tipo = c.getAttribute('t');
+        const vNode = c.getElementsByTagName('v')[0];
+        const isNode = c.getElementsByTagName('is')[0];
+        let val = '';
+        if (tipo === 's' && vNode?.textContent) val = sharedStrings[parseInt(vNode.textContent, 10)] || '';
+        else if (tipo === 'inlineStr' && isNode) val = isNode.textContent || '';
+        else if (vNode?.textContent) val = vNode.textContent;
+        if (val.trim()) valores.push(val.trim());
+      }
+      const numVal = valores.find((v) => /^\d+(?:[.,]\d+)?$/.test(v));
+      if ((rIdx === 0 && !numVal) || !numVal) return;
+      const cant = parseFloat(numVal.replace(',', '.')) || 1;
+      const textos = valores.filter((v) => v !== numVal);
+      const unidad = textos.find((t) => t.length <= 8 && /^[a-zA-Z/²³]+$/.test(t));
+      const desc = textos.find((t) => t !== unidad) || textos[0] || '';
+      if (desc) {
+        items.push({
+          id: `xlsx-${Date.now()}-${rIdx}`,
+          cantidad: cant,
+          unidad: (unidad || 'C/U').toUpperCase(),
+          descripcion: desc,
+        });
+      }
+    });
+    return items;
+  } catch {
+    return [];
+  }
 }
 
 async function leerEntradasZip(bytes: Uint8Array): Promise<Record<string, string>> {
@@ -271,23 +200,16 @@ async function leerEntradasZip(bytes: Uint8Array): Promise<Record<string, string
   let offset = 0;
 
   while (offset + 30 < bytes.length) {
-    const sig = view.getUint32(offset, true);
-    if (sig !== 0x04034b50) break;
-
+    if (view.getUint32(offset, true) !== 0x04034b50) break;
     const compMethod = view.getUint16(offset + 8, true);
     const compSize = view.getUint32(offset + 18, true);
     const nameLen = view.getUint16(offset + 26, true);
     const extraLen = view.getUint16(offset + 28, true);
-
-    const nameBytes = bytes.slice(offset + 30, offset + 30 + nameLen);
-    const fileName = decoder.decode(nameBytes);
+    const fileName = decoder.decode(bytes.slice(offset + 30, offset + 30 + nameLen));
     const dataStart = offset + 30 + nameLen + extraLen;
     const compData = bytes.slice(dataStart, dataStart + compSize);
 
-    if (
-      fileName === 'xl/sharedStrings.xml' ||
-      fileName.startsWith('xl/worksheets/sheet')
-    ) {
+    if (fileName === 'xl/sharedStrings.xml' || fileName.startsWith('xl/worksheets/sheet')) {
       if (compMethod === 0) {
         resultado[fileName] = decoder.decode(compData);
       } else if (compMethod === 8 && typeof DecompressionStream !== 'undefined') {
@@ -295,14 +217,11 @@ async function leerEntradasZip(bytes: Uint8Array): Promise<Record<string, string
         const writer = ds.writable.getWriter();
         writer.write(compData);
         writer.close();
-        const rawBuf = await new Response(ds.readable).arrayBuffer();
-        resultado[fileName] = decoder.decode(rawBuf);
+        resultado[fileName] = decoder.decode(await new Response(ds.readable).arrayBuffer());
       }
     }
-
     offset = dataStart + compSize;
   }
-
   return resultado;
 }
 
@@ -311,8 +230,9 @@ export default function ModuloCompulsaYComercios({
   solicitudesIniciales = [],
   cotizacionesIniciales = [],
   proyectos = [],
-  soloComercio = false,
-  nombreComercioLogueado = '',
+  rolB2B = 'constructora',
+  empresaIdActiva = null,
+  nombreEmpresaActiva = '',
   onNotificar,
   onOcGenerada,
 }: {
@@ -320,37 +240,48 @@ export default function ModuloCompulsaYComercios({
   solicitudesIniciales: any[];
   cotizacionesIniciales: any[];
   proyectos: any[];
-  soloComercio?: boolean;
-  nombreComercioLogueado?: string;
+  rolB2B?: 'super_admin' | 'constructora' | 'comercio';
+  empresaIdActiva?: string | null;
+  nombreEmpresaActiva?: string;
   onNotificar: (msg: string) => void;
   onOcGenerada: () => void;
 }) {
+  const esSuperAdmin = rolB2B === 'super_admin';
+  const esComercio = rolB2B === 'comercio';
+  const esEmpresaCliente = rolB2B === 'constructora';
+
   const [montado, setMontado] = useState(false);
   const [subVista, setSubVista] = useState<'compulsas' | 'portal_comercio' | 'empresas'>(
-    soloComercio ? 'portal_comercio' : 'compulsas'
+    esComercio ? 'portal_comercio' : 'compulsas'
   );
 
-  const [ubicacionEmpresaConfig, setUbicacionEmpresaConfig] = useState(
-    'Berazategui, Buenos Aires (https://maps.google.com/?q=Berazategui,+Buenos+Aires)'
+  useEffect(() => {
+    if (esComercio) setSubVista('portal_comercio');
+    else if (esEmpresaCliente) setSubVista('compulsas');
+  }, [esComercio, esEmpresaCliente]);
+
+  const [ubicacionEmpresaConfig, setUbicacionEmpresaConfig] = useState('');
+  const [nombreEstudioConfig, setNombreEstudioConfig] = useState(
+    nombreEmpresaActiva || 'Empresa Constructora'
   );
-  const [nombreEstudioConfig, setNombreEstudioConfig] = useState('MB Arquitectura SA');
 
   const sincronizarConfiguracion = () => {
     try {
-      const raw = localStorage.getItem('mb_ajustes_estudio');
+      const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+      const claveAjustes = sesion?.empresa_id
+        ? `mb_ajustes_estudio_${sesion.empresa_id}`
+        : 'mb_ajustes_estudio';
+      const raw = localStorage.getItem(claveAjustes);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed.ubicacionEmpresa) setUbicacionEmpresaConfig(parsed.ubicacionEmpresa);
         if (parsed.nombreEstudio) setNombreEstudioConfig(parsed.nombreEstudio);
+      } else if (nombreEmpresaActiva) {
+        setNombreEstudioConfig(nombreEmpresaActiva);
       }
-    } catch {
-      // Silencioso
-    }
+    } catch {}
   };
-
-  useEffect(() => {
-    if (soloComercio) setSubVista('portal_comercio');
-  }, [soloComercio]);
 
   const [empresas, setEmpresas] = useState<any[]>(empresasIniciales);
   const [solicitudes, setSolicitudes] = useState<any[]>(solicitudesIniciales);
@@ -371,9 +302,7 @@ export default function ModuloCompulsaYComercios({
   const [rubroSol, setRubroSol] = useState(RUBROS_B2B[0]);
   const [tipoZonaEntrega, setTipoZonaEntrega] = useState<'obra' | 'empresa' | 'otro'>('obra');
   const [zonaEntregaOtroTexto, setZonaEntregaOtroTexto] = useState('');
-  const [fechaLimiteSol] = useState(
-    new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0]
-  );
+  const [fechaLimiteSol] = useState(new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0]);
   const [itemsSol, setItemsSol] = useState<ItemSolicitudRfq[]>([
     { id: 'rfq-1', cantidad: 100, unidad: 'BOLSAS', descripcion: '' },
   ]);
@@ -384,7 +313,7 @@ export default function ModuloCompulsaYComercios({
   const [solicitudCotizando, setSolicitudCotizando] = useState<any | null>(null);
   const [comercioSeleccionadoId, setComercioSeleccionadoId] = useState('');
   const [comercioNombreManual, setComercioNombreManual] = useState('');
-  const [monedaCot, setMonedaCot] = useState<'ARS' | 'USD'>('ARS');
+  const [monedaCot] = useState<'ARS' | 'USD'>('ARS');
   const [costoFleteCot, setCostoFleteCot] = useState<number>(0);
   const [formaPagoCot, setFormaPagoCot] = useState(FORMAS_PAGO_RFQ[0]);
   const [plazoEntregaCot, setPlazoEntregaCot] = useState('48 hs');
@@ -393,7 +322,6 @@ export default function ModuloCompulsaYComercios({
   const [leyendoPresupuestoProveedor, setLeyendoPresupuestoProveedor] = useState(false);
   const [infoLecturaProveedor, setInfoLecturaProveedor] = useState<string | null>(null);
 
-  // Modal Alta Empresa / Comercio (App Maestra)
   const [modalNuevaEmpresa, setModalNuevaEmpresa] = useState(false);
   const [empNombre, setEmpNombre] = useState('');
   const [empTitularNombre, setEmpTitularNombre] = useState('');
@@ -420,11 +348,12 @@ export default function ModuloCompulsaYComercios({
 
   useEffect(() => {
     const cerrarDrops = (e: MouseEvent) => {
-      const target = e.target as Node;
-      const dentroSol = refModalSol.current?.contains(target);
-      const dentroCot = refModalCot.current?.contains(target);
-      const dentroEmp = refModalEmp.current?.contains(target);
-      if (!dentroSol && !dentroCot && !dentroEmp) {
+      const t = e.target as Node;
+      if (
+        !refModalSol.current?.contains(t) &&
+        !refModalCot.current?.contains(t) &&
+        !refModalEmp.current?.contains(t)
+      ) {
         setDropAbierto(null);
       }
     };
@@ -432,16 +361,27 @@ export default function ModuloCompulsaYComercios({
     return () => document.removeEventListener('mousedown', cerrarDrops);
   }, []);
 
-  const comerciosRegistrados = useMemo(
-    () => empresas.filter((e) => e.tipo === 'comercio'),
-    [empresas]
-  );
+  const solicitudesDeMiEmpresa = useMemo(() => {
+    if (esSuperAdmin) return solicitudes;
+    return solicitudes.filter((s) => {
+      if (empresaIdActiva && s.empresa_constructora_id) {
+        return String(s.empresa_constructora_id) === String(empresaIdActiva);
+      }
+      if (nombreEmpresaActiva && s.constructora_nombre) {
+        return (
+          String(s.constructora_nombre).trim().toLowerCase() ===
+          String(nombreEmpresaActiva).trim().toLowerCase()
+        );
+      }
+      return false;
+    });
+  }, [solicitudes, esSuperAdmin, empresaIdActiva, nombreEmpresaActiva]);
 
+  const comerciosRegistrados = useMemo(() => empresas.filter((e) => e.tipo === 'comercio'), [empresas]);
   const constructorasRegistradas = useMemo(
     () => empresas.filter((e) => e.tipo === 'constructora'),
     [empresas]
   );
-
   const proyectoSeleccionadoSol = useMemo(
     () => proyectos.find((p) => p.codigo === proyectoCodigo),
     [proyectos, proyectoCodigo]
@@ -452,26 +392,18 @@ export default function ModuloCompulsaYComercios({
       if (proyectoSeleccionadoSol?.ubicacion) {
         return `Obra ${proyectoSeleccionadoSol.nombre || proyectoSeleccionadoSol.codigo} · ${proyectoSeleccionadoSol.ubicacion}`;
       }
-      if (proyectoSeleccionadoSol) {
-        return `Obra ${proyectoSeleccionadoSol.nombre || proyectoSeleccionadoSol.codigo} (Zona Sur / Buenos Aires)`;
-      }
-      return 'Obra en ejecución · Zona Sur';
+      return proyectoSeleccionadoSol
+        ? `Obra ${proyectoSeleccionadoSol.nombre || proyectoSeleccionadoSol.codigo}`
+        : 'Obra en ejecución';
     }
     if (tipoZonaEntrega === 'empresa') {
-      return `Sede / Depósito ${nombreEstudioConfig} · ${ubicacionEmpresaConfig}`;
+      return ubicacionEmpresaConfig
+        ? `Sede / Depósito ${nombreEstudioConfig} · ${ubicacionEmpresaConfig}`
+        : `Sede / Depósito ${nombreEstudioConfig}`;
     }
     return zonaEntregaOtroTexto.trim() || 'Dirección a coordinar';
-  }, [
-    tipoZonaEntrega,
-    proyectoSeleccionadoSol,
-    nombreEstudioConfig,
-    ubicacionEmpresaConfig,
-    zonaEntregaOtroTexto,
-  ]);
+  }, [tipoZonaEntrega, proyectoSeleccionadoSol, nombreEstudioConfig, ubicacionEmpresaConfig, zonaEntregaOtroTexto]);
 
-  // =========================================================================
-  // MENSAJE DE BIENVENIDA SIN CARACTERES ROTOS Y CON LINK VERDE COMPLETO
-  // =========================================================================
   const generarMensajeBienvenidaEmpresa = (emp: any) => {
     const origin =
       typeof window !== 'undefined' &&
@@ -479,14 +411,12 @@ export default function ModuloCompulsaYComercios({
       !window.location.origin.includes('localhost')
         ? window.location.origin
         : 'https://mb-arquitectura-workspace.vercel.app';
-
     const correoLimpio = String(emp.email || '').trim().toLowerCase();
     const linkAcceso = correoLimpio ? `${origin}/?invitado=${correoLimpio}` : origin;
     const nombreEmp = String(emp.nombre || '').trim();
     const nombreTitular = String(emp.titular_nombre || emp.nombre || '').trim();
-    const esComercio = emp.tipo === 'comercio';
 
-    if (esComercio) {
+    if (emp.tipo === 'comercio') {
       return [
         `Hola *${nombreTitular}* de *${nombreEmp}*, te damos la bienvenida a *${NOMBRE_MARCA_APP}*.`,
         '',
@@ -515,24 +445,18 @@ export default function ModuloCompulsaYComercios({
     const mensaje = generarMensajeBienvenidaEmpresa(emp);
     try {
       await navigator.clipboard.writeText(mensaje);
-    } catch {
-      // Silencioso
-    }
-
+    } catch {}
     const digitos = String(emp.telefono_whatsapp || '').replace(/\D/g, '');
-    const telFinal =
-      digitos.startsWith('54')
-        ? digitos
-        : digitos.startsWith('0')
-        ? `549${digitos.slice(1)}`
-        : digitos.length === 10
-        ? `549${digitos}`
-        : digitos;
-
+    const telFinal = digitos.startsWith('54')
+      ? digitos
+      : digitos.startsWith('0')
+      ? `549${digitos.slice(1)}`
+      : digitos.length === 10
+      ? `549${digitos}`
+      : digitos;
     const url = telFinal
       ? `https://api.whatsapp.com/send?phone=${telFinal}&text=${encodeURIComponent(mensaje)}`
       : `https://api.whatsapp.com/send?text=${encodeURIComponent(mensaje)}`;
-
     window.open(url, '_blank', 'noopener,noreferrer');
     onNotificar(`Mensaje copiado y abriendo WhatsApp para ${emp.nombre}`);
   };
@@ -540,18 +464,19 @@ export default function ModuloCompulsaYComercios({
   const enviarBienvenidaGmail = (emp: any) => {
     const mensaje = generarMensajeBienvenidaEmpresa(emp).replace(/\*/g, '');
     const asunto = `Bienvenido a ${NOMBRE_MARCA_APP} - Acceso y descarga de la App`;
-    const url = `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(
-      emp.email || ''
-    )}&su=${encodeURIComponent(asunto)}&body=${encodeURIComponent(mensaje)}`;
-
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(
+      `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(emp.email || '')}&su=${encodeURIComponent(
+        asunto
+      )}&body=${encodeURIComponent(mensaje)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
     onNotificar(`Abriendo Gmail para enviar bienvenida a ${emp.nombre}`);
   };
 
   const copiarBienvenida = async (emp: any) => {
-    const mensaje = generarMensajeBienvenidaEmpresa(emp);
     try {
-      await navigator.clipboard.writeText(mensaje);
+      await navigator.clipboard.writeText(generarMensajeBienvenidaEmpresa(emp));
       onNotificar(`Mensaje de bienvenida y link copiados para ${emp.nombre}`);
     } catch {
       onNotificar('Mensaje listo para compartir');
@@ -564,12 +489,7 @@ export default function ModuloCompulsaYComercios({
     setLeyendoArchivo(true);
     try {
       const nombreLower = file.name.toLowerCase();
-      const esExcelOCsv =
-        nombreLower.endsWith('.xlsx') ||
-        nombreLower.endsWith('.xls') ||
-        nombreLower.endsWith('.csv');
-
-      if (esExcelOCsv) {
+      if (nombreLower.endsWith('.xlsx') || nombreLower.endsWith('.xls') || nombreLower.endsWith('.csv')) {
         const itemsExcel = await extraerItemsDesdeExcelOCsv(file);
         if (itemsExcel.length > 0) {
           setItemsSol(itemsExcel);
@@ -579,7 +499,6 @@ export default function ModuloCompulsaYComercios({
         }
         return;
       }
-
       const res = await extraerItemsPresupuestoPdf(file);
       if (Array.isArray(res.items) && res.items.length > 0) {
         setItemsSol(
@@ -590,7 +509,7 @@ export default function ModuloCompulsaYComercios({
             descripcion: it.descripcion || '',
           }))
         );
-        onNotificar(`${res.items.length} materiales extraídos para la compulsa`);
+        onNotificar(`${res.items.length} materiales extraídos para el pedido`);
       } else {
         onNotificar('No se detectaron renglones automáticos; pegá el listado desde WhatsApp');
       }
@@ -618,21 +537,15 @@ export default function ModuloCompulsaYComercios({
       alert('Agregá al menos un material con cantidad mayor a 0.');
       return;
     }
-
     if (tipoZonaEntrega === 'otro' && !zonaEntregaOtroTexto.trim()) {
       alert('Ingresá la dirección o pegá el enlace de Google Maps para la entrega.');
       return;
     }
-
     setGuardando(true);
     try {
-      const empMatch = constructorasRegistradas.find(
-        (c) => c.nombre.toLowerCase() === nombreEstudioConfig.trim().toLowerCase()
-      );
-
       const payload = {
-        empresa_constructora_id: empMatch?.id || null,
-        constructora_nombre: nombreEstudioConfig.trim() || 'MB Arquitectura SA',
+        empresa_constructora_id: empresaIdActiva || null,
+        constructora_nombre: nombreEmpresaActiva || nombreEstudioConfig || 'Empresa Constructora',
         proyecto_codigo: proyectoSeleccionadoSol?.codigo || proyectoCodigo || null,
         proyecto_nombre: proyectoSeleccionadoSol?.nombre || null,
         rubro: rubroSol,
@@ -642,21 +555,18 @@ export default function ModuloCompulsaYComercios({
         items: validos,
         aclaraciones: [],
       };
-
       const { data, error } = await supabase
         .from('solicitudes_cotizacion')
         .insert([payload])
         .select()
         .single();
-
       if (error) {
-        alert('Error al publicar compulsa: ' + error.message);
+        alert('Error al publicar pedido de cotización: ' + error.message);
         return;
       }
-
       if (data) setSolicitudes((prev) => [data, ...prev]);
       setModalNuevaSol(false);
-      onNotificar('Compulsa publicada · Alarma enviada a los comercios de la zona');
+      onNotificar('Pedido de cotización publicado · Alarma enviada a los comercios de la zona');
     } finally {
       setGuardando(false);
     }
@@ -665,32 +575,22 @@ export default function ModuloCompulsaYComercios({
   const enviarPreguntaAnonimaComercio = async (sol: any) => {
     const texto = String(nuevaPreguntaPorSol[sol.id] || '').trim();
     if (!texto || guardando) return;
-
     setGuardando(true);
     try {
-      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
-        ? sol.aclaraciones
-        : [];
-      const nuevaAcl: AclaracionPublicaRfq = {
-        id: `acl-${Date.now()}`,
-        pregunta: texto,
-        fecha_pregunta: new Date().toLocaleDateString('es-AR'),
-      };
-      const actualizadas = [...actuales, nuevaAcl];
-
+      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
+      const actualizadas = [
+        ...actuales,
+        { id: `acl-${Date.now()}`, pregunta: texto, fecha_pregunta: new Date().toLocaleDateString('es-AR') },
+      ];
       const { error } = await supabase
         .from('solicitudes_cotizacion')
         .update({ aclaraciones: actualizadas })
         .eq('id', sol.id);
-
       if (error) {
         alert('Error al publicar consulta: ' + error.message);
         return;
       }
-
-      setSolicitudes((prev) =>
-        prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
-      );
+      setSolicitudes((prev) => prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s)));
       setNuevaPreguntaPorSol((prev) => ({ ...prev, [sol.id]: '' }));
       onNotificar('Consulta anónima publicada para todos los comercios');
     } finally {
@@ -701,35 +601,21 @@ export default function ModuloCompulsaYComercios({
   const responderAclaracionPublica = async (sol: any, aclId: string) => {
     const respTexto = String(nuevaRespuestaPorAcl[aclId] || '').trim();
     if (!respTexto || guardando) return;
-
     setGuardando(true);
     try {
-      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
-        ? sol.aclaraciones
-        : [];
+      const actuales: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
       const actualizadas = actuales.map((a) =>
-        a.id === aclId
-          ? {
-              ...a,
-              respuesta: respTexto,
-              fecha_respuesta: new Date().toLocaleDateString('es-AR'),
-            }
-          : a
+        a.id === aclId ? { ...a, respuesta: respTexto, fecha_respuesta: new Date().toLocaleDateString('es-AR') } : a
       );
-
       const { error } = await supabase
         .from('solicitudes_cotizacion')
         .update({ aclaraciones: actualizadas })
         .eq('id', sol.id);
-
       if (error) {
         alert('Error al guardar respuesta: ' + error.message);
         return;
       }
-
-      setSolicitudes((prev) =>
-        prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s))
-      );
+      setSolicitudes((prev) => prev.map((s) => (s.id === sol.id ? { ...s, aclaraciones: actualizadas } : s)));
       setNuevaRespuestaPorAcl((prev) => ({ ...prev, [aclId]: '' }));
       onNotificar('Aclaración publicada para todos los comercios cotizantes');
     } finally {
@@ -741,11 +627,8 @@ export default function ModuloCompulsaYComercios({
     setSolicitudCotizando(sol);
     setDropAbierto(null);
     const primerComercio = comerciosRegistrados[0];
-    setComercioSeleccionadoId(primerComercio ? String(primerComercio.id) : '');
-    setComercioNombreManual(
-      nombreComercioLogueado || (primerComercio ? primerComercio.nombre : '')
-    );
-    setMonedaCot('ARS');
+    setComercioSeleccionadoId(empresaIdActiva || (primerComercio ? String(primerComercio.id) : ''));
+    setComercioNombreManual(nombreEmpresaActiva || (primerComercio ? primerComercio.nombre : ''));
     setCostoFleteCot(0);
     setFormaPagoCot(FORMAS_PAGO_RFQ[0]);
     setPlazoEntregaCot('48 hs');
@@ -763,24 +646,19 @@ export default function ModuloCompulsaYComercios({
     if (!file || !solicitudCotizando) return;
     setLeyendoPresupuestoProveedor(true);
     setInfoLecturaProveedor(null);
-
     try {
       const detectado = await extraerItemsPresupuestoPdf(file);
       const nuevosPrecios = { ...preciosPorItem };
       let coincidencias = 0;
-
       if (Array.isArray(detectado.items) && detectado.items.length > 0) {
         (solicitudCotizando.items || []).forEach((itSol: ItemSolicitudRfq, idxSol: number) => {
           const palabrasClave = String(itSol.descripcion || '')
             .toLowerCase()
             .split(/[\s,.-]+/)
             .filter((w) => w.length >= 4);
-
-          const matchPorTexto = detectado.items.find((itPdf) => {
-            const descPdf = String(itPdf.descripcion || '').toLowerCase();
-            return palabrasClave.some((pal) => descPdf.includes(pal));
-          });
-
+          const matchPorTexto = detectado.items.find((itPdf) =>
+            palabrasClave.some((pal) => String(itPdf.descripcion || '').toLowerCase().includes(pal))
+          );
           const elegido = matchPorTexto || detectado.items[idxSol];
           if (elegido && Number(elegido.precioUnitario) > 0) {
             nuevosPrecios[itSol.id] = Number(elegido.precioUnitario);
@@ -788,11 +666,7 @@ export default function ModuloCompulsaYComercios({
           }
         });
       }
-
-      if (detectado.condicionesPago) {
-        setObsCot((prev) => prev || `Condición: ${detectado.condicionesPago}`);
-      }
-
+      if (detectado.condicionesPago) setObsCot((prev) => prev || `Condición: ${detectado.condicionesPago}`);
       setPreciosPorItem(nuevosPrecios);
       setInfoLecturaProveedor(
         coincidencias > 0
@@ -807,13 +681,9 @@ export default function ModuloCompulsaYComercios({
 
   const totalCotizacionActual = useMemo(() => {
     if (!solicitudCotizando) return 0;
-    const sumaItems = (solicitudCotizando.items || []).reduce(
-      (acc: number, it: ItemSolicitudRfq) => {
-        const pu = Number(preciosPorItem[it.id] || 0);
-        return acc + Number(it.cantidad || 0) * pu;
-      },
-      0
-    );
+    const sumaItems = (solicitudCotizando.items || []).reduce((acc: number, it: ItemSolicitudRfq) => {
+      return acc + Number(it.cantidad || 0) * Number(preciosPorItem[it.id] || 0);
+    }, 0);
     return Math.round((sumaItems + Number(costoFleteCot || 0)) * 100) / 100;
   }, [solicitudCotizando, preciosPorItem, costoFleteCot]);
 
@@ -825,21 +695,17 @@ export default function ModuloCompulsaYComercios({
       alert('Indicá el nombre del comercio / corralón que cotiza.');
       return;
     }
-
     setGuardando(true);
     try {
-      const preciosItems: PrecioItemCotizado[] = (solicitudCotizando.items || []).map(
-        (it: ItemSolicitudRfq) => {
-          const pu = Number(preciosPorItem[it.id] || 0);
-          return {
-            item_id: it.id,
-            precio_unitario: pu,
-            subtotal: Math.round(Number(it.cantidad || 0) * pu * 100) / 100,
-            disponible: pu > 0,
-          };
-        }
-      );
-
+      const preciosItems: PrecioItemCotizado[] = (solicitudCotizando.items || []).map((it: ItemSolicitudRfq) => {
+        const pu = Number(preciosPorItem[it.id] || 0);
+        return {
+          item_id: it.id,
+          precio_unitario: pu,
+          subtotal: Math.round(Number(it.cantidad || 0) * pu * 100) / 100,
+          disponible: pu > 0,
+        };
+      });
       const payload = {
         solicitud_id: solicitudCotizando.id,
         empresa_comercio_id: comercioSeleccionadoId || null,
@@ -853,18 +719,11 @@ export default function ModuloCompulsaYComercios({
         adjudicada: false,
         observaciones: obsCot.trim() || null,
       };
-
-      const { data, error } = await supabase
-        .from('cotizaciones_proveedores')
-        .insert([payload])
-        .select()
-        .single();
-
+      const { data, error } = await supabase.from('cotizaciones_proveedores').insert([payload]).select().single();
       if (error) {
         alert('Error al enviar cotización: ' + error.message);
         return;
       }
-
       if (data) setCotizaciones((prev) => [data, ...prev]);
       setSolicitudCotizando(null);
       onNotificar(`Cotización de ${nombreComercioFinal} enviada al comprador (sin adjuntos)`);
@@ -878,20 +737,11 @@ export default function ModuloCompulsaYComercios({
     setGuardando(true);
     try {
       await Promise.all([
-        supabase
-          .from('cotizaciones_proveedores')
-          .update({ adjudicada: true })
-          .eq('id', cotGanadora.id),
-        supabase
-          .from('solicitudes_cotizacion')
-          .update({ estado: 'Adjudicada' })
-          .eq('id', sol.id),
+        supabase.from('cotizaciones_proveedores').update({ adjudicada: true }).eq('id', cotGanadora.id),
+        supabase.from('solicitudes_cotizacion').update({ estado: 'Adjudicada' }).eq('id', sol.id),
       ]);
-
       const itemsOc = (sol.items || []).map((it: ItemSolicitudRfq, idx: number) => {
-        const precioObj = (cotGanadora.precios_items || []).find(
-          (p: PrecioItemCotizado) => p.item_id === it.id
-        );
+        const precioObj = (cotGanadora.precios_items || []).find((p: PrecioItemCotizado) => p.item_id === it.id);
         const pu = Number(precioObj?.precio_unitario || 0);
         return {
           id: `rfq-oc-${idx}-${Date.now()}`,
@@ -902,14 +752,9 @@ export default function ModuloCompulsaYComercios({
           subtotal: Math.round(Number(it.cantidad || 1) * pu * 100) / 100,
         };
       });
-
-      const nroOcGenerada = `OC-${new Date().getFullYear()}-${String(
-        Math.floor(100 + Math.random() * 899)
-      )}`;
+      const nroOcGenerada = `OC-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 899))}`;
       const monedaOc = String(cotGanadora.moneda || 'ARS').toUpperCase();
       const totalOc = Number(cotGanadora.total || 0);
-      const cotRef = 1450;
-
       await supabase.from('compras').insert([
         {
           proyecto_codigo: sol.proyecto_codigo || null,
@@ -924,10 +769,10 @@ export default function ModuloCompulsaYComercios({
           fecha: new Date().toISOString().split('T')[0],
           moneda: monedaOc,
           importe: totalOc,
-          valor_usd: cotRef,
-          importe_usd: monedaOc === 'USD' ? totalOc : Math.round((totalOc / cotRef) * 100) / 100,
+          valor_usd: 1450,
+          importe_usd: monedaOc === 'USD' ? totalOc : Math.round((totalOc / 1450) * 100) / 100,
           estado: 'Aprobada',
-          notas: `Adjudicada por Compulsa (${cotGanadora.forma_pago} · Entrega: ${cotGanadora.plazo_entrega})`,
+          notas: `Adjudicada por Pedido de Cotización (${cotGanadora.forma_pago} · Entrega: ${cotGanadora.plazo_entrega})`,
           detalle_oc: {
             condiciones_comerciales: {
               forma_pago: cotGanadora.forma_pago,
@@ -943,18 +788,10 @@ export default function ModuloCompulsaYComercios({
           },
         },
       ]);
-
-      setCotizaciones((prev) =>
-        prev.map((c) => (c.id === cotGanadora.id ? { ...c, adjudicada: true } : c))
-      );
-      setSolicitudes((prev) =>
-        prev.map((s) => (s.id === sol.id ? { ...s, estado: 'Adjudicada' } : s))
-      );
-
+      setCotizaciones((prev) => prev.map((c) => (c.id === cotGanadora.id ? { ...c, adjudicada: true } : c)));
+      setSolicitudes((prev) => prev.map((s) => (s.id === sol.id ? { ...s, estado: 'Adjudicada' } : s)));
       onOcGenerada();
-      onNotificar(
-        `¡Adjudicada a ${cotGanadora.comercio_nombre}! Orden de Compra ${nroOcGenerada} generada.`
-      );
+      onNotificar(`¡Adjudicada a ${cotGanadora.comercio_nombre}! Orden de Compra ${nroOcGenerada} generada.`);
     } finally {
       setGuardando(false);
     }
@@ -967,39 +804,34 @@ export default function ModuloCompulsaYComercios({
     try {
       const correoLimpio = empEmail.trim().toLowerCase();
       const titularFinal = empTitularNombre.trim() || empNombre.trim();
-
-      const payload = {
-        nombre: empNombre.trim(),
-        titular_nombre: titularFinal,
-        cuit: empCuit.trim() || null,
-        tipo: empTipo,
-        zona: empZona.trim() || 'Berazategui / Zona Sur',
-        rubros: [empRubro],
-        telefono_whatsapp: empWhatsapp.trim() || null,
-        email: correoLimpio || null,
-        plan_activo: true,
-        estado_plan: 'Activo',
-      };
-
       const { data, error } = await supabase
         .from('empresas')
-        .insert([payload])
+        .insert([
+          {
+            nombre: empNombre.trim(),
+            titular_nombre: titularFinal,
+            cuit: empCuit.trim() || null,
+            tipo: empTipo,
+            zona: empZona.trim() || 'Berazategui / Zona Sur',
+            rubros: [empRubro],
+            telefono_whatsapp: empWhatsapp.trim() || null,
+            email: correoLimpio || null,
+            plan_activo: true,
+            estado_plan: 'Activo',
+          },
+        ])
         .select()
         .single();
-
       if (error) {
         alert('Error al guardar empresa: ' + error.message);
         return;
       }
-
-      // Crear también su registro como Titular en `equipo` para que pueda sumar sus propios invitados
       if (correoLimpio) {
         const { data: yaEnEquipo } = await supabase
           .from('equipo')
           .select('id')
           .ilike('email', correoLimpio)
           .limit(1);
-
         if (!yaEnEquipo || yaEnEquipo.length === 0) {
           await supabase.from('equipo').insert([
             {
@@ -1015,7 +847,6 @@ export default function ModuloCompulsaYComercios({
           ]);
         }
       }
-
       if (data) {
         setEmpresas((prev) => [data, ...prev]);
         setEmpresaBienvenidaModal(data);
@@ -1026,9 +857,7 @@ export default function ModuloCompulsaYComercios({
       setEmpCuit('');
       setEmpWhatsapp('');
       setEmpEmail('');
-      onNotificar(
-        `${empTipo === 'comercio' ? 'Comercio' : 'Empresa'} registrado como Titular en ${NOMBRE_MARCA_APP}.`
-      );
+      onNotificar(`${empTipo === 'comercio' ? 'Comercio' : 'Empresa'} registrado como Titular en ${NOMBRE_MARCA_APP}.`);
     } finally {
       setGuardando(false);
     }
@@ -1038,31 +867,22 @@ export default function ModuloCompulsaYComercios({
     const itemsTxt = (sol.items || [])
       .map((i: ItemSolicitudRfq) => `- ${i.cantidad} ${i.unidad} - ${i.descripcion}`)
       .join('\n');
-    const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
-      ? sol.aclaraciones
-      : [];
+    const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
     const aclTxt =
       aclaraciones.length > 0
         ? `\n\n*Aclaraciones tecnicas:*\n` +
-          aclaraciones
-            .map((a) => `- P: ${a.pregunta}${a.respuesta ? ` -> R: ${a.respuesta}` : ''}`)
-            .join('\n')
+          aclaraciones.map((a) => `- P: ${a.pregunta}${a.respuesta ? ` -> R: ${a.respuesta}` : ''}`).join('\n')
         : '';
-
-    const msg = `*PEDIDO DE COTIZACION ANONIMO (${sol.rubro})*\n*Zona de entrega:* ${
-      sol.zona_entrega
-    }\n*Cierre de ofertas:* ${
-      sol.fecha_limite || 'A la brevedad'
-    }\n\n*Listado de materiales:*\n${itemsTxt}${aclTxt}\n\nCotiza precios, flete y financiacion en *${NOMBRE_MARCA_APP}*.`;
-    navigator.clipboard.writeText(msg);
+    navigator.clipboard.writeText(
+      `*PEDIDO DE COTIZACION ANONIMO (${sol.rubro})*\n*Zona de entrega:* ${sol.zona_entrega}\n*Cierre de ofertas:* ${
+        sol.fecha_limite || 'A la brevedad'
+      }\n\n*Listado de materiales:*\n${itemsTxt}${aclTxt}\n\nCotiza precios, flete y financiacion en *${NOMBRE_MARCA_APP}*.`
+    );
     onNotificar('Pedido anónimo copiado para enviar a comercios de la zona');
   };
 
   const renderBloqueAclaracionesPublicas = (sol: any, modoComercio: boolean) => {
-    const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones)
-      ? sol.aclaraciones
-      : [];
-
+    const aclaraciones: AclaracionPublicaRfq[] = Array.isArray(sol.aclaraciones) ? sol.aclaraciones : [];
     return (
       <div className="bg-[#181818] border border-white/10 rounded-xl p-3.5 space-y-3 text-xs">
         <div className="flex flex-wrap justify-between items-center gap-2">
@@ -1078,10 +898,7 @@ export default function ModuloCompulsaYComercios({
         {aclaraciones.length > 0 && (
           <div className="space-y-2">
             {aclaraciones.map((acl) => (
-              <div
-                key={acl.id}
-                className="bg-[#121212] border border-white/10 rounded-lg p-2.5 space-y-1.5"
-              >
+              <div key={acl.id} className="bg-[#121212] border border-white/10 rounded-lg p-2.5 space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-gray-200">
                     <span className="px-1.5 py-0.2 rounded bg-white/10 text-[10px] font-bold text-gray-300 mr-1.5">
@@ -1089,16 +906,12 @@ export default function ModuloCompulsaYComercios({
                     </span>
                     <span className="font-semibold">{acl.pregunta}</span>
                   </div>
-                  <span className="text-[10px] text-gray-500 flex-shrink-0">
-                    {acl.fecha_pregunta}
-                  </span>
+                  <span className="text-[10px] text-gray-500 flex-shrink-0">{acl.fecha_pregunta}</span>
                 </div>
 
                 {acl.respuesta ? (
                   <div className="pl-3 border-l-2 border-[#D4EE36] text-[#D4EE36] font-semibold">
-                    <span className="text-[10px] uppercase font-extrabold mr-1.5">
-                      Aclaración Obra:
-                    </span>
+                    <span className="text-[10px] uppercase font-extrabold mr-1.5">Aclaración Obra:</span>
                     {acl.respuesta}
                   </div>
                 ) : !modoComercio ? (
@@ -1106,12 +919,7 @@ export default function ModuloCompulsaYComercios({
                     <input
                       type="text"
                       value={nuevaRespuestaPorAcl[acl.id] || ''}
-                      onChange={(e) =>
-                        setNuevaRespuestaPorAcl((prev) => ({
-                          ...prev,
-                          [acl.id]: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => setNuevaRespuestaPorAcl((prev) => ({ ...prev, [acl.id]: e.target.value }))}
                       placeholder="Escribí la aclaración técnica (ej. Cemento Portland normal, Cal hidráulica)..."
                       className="flex-1 bg-[#1C1C1C] border border-gray-700 rounded-lg px-2.5 py-1 text-xs text-white"
                     />
@@ -1124,82 +932,77 @@ export default function ModuloCompulsaYComercios({
                     </button>
                   </div>
                 ) : (
-                  <div className="text-[10px] text-amber-400 italic">
-                    Aguardando aclaración técnica de la obra...
-                  </div>
+                  <div className="text-[10px] text-amber-400 italic">Aguardando aclaración técnica de la obra...</div>
                 )}
               </div>
             ))}
           </div>
         )}
 
-        <div className="flex items-center gap-2 pt-1">
-          <input
-            type="text"
-            value={nuevaPreguntaPorSol[sol.id] || ''}
-            onChange={(e) =>
-              setNuevaPreguntaPorSol((prev) => ({ ...prev, [sol.id]: e.target.value }))
-            }
-            placeholder="Consultar marca, tipo o especificación faltante de forma anónima..."
-            className="flex-1 bg-[#121212] border border-gray-700 focus:border-[#EAB308] rounded-lg px-3 py-1.5 text-xs text-white outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => enviarPreguntaAnonimaComercio(sol)}
-            className="px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-white/10 border border-white/15 text-xs font-bold text-[#EAB308] inline-flex items-center gap-1 cursor-pointer flex-shrink-0"
-          >
-            <Send className="w-3 h-3" /> Preguntar anónimamente
-          </button>
-        </div>
+        {(modoComercio || esSuperAdmin) && (
+          <div className="flex items-center gap-2 pt-1">
+            <input
+              type="text"
+              value={nuevaPreguntaPorSol[sol.id] || ''}
+              onChange={(e) => setNuevaPreguntaPorSol((prev) => ({ ...prev, [sol.id]: e.target.value }))}
+              placeholder="Consultar marca, tipo o especificación faltante de forma anónima..."
+              className="flex-1 bg-[#121212] border border-gray-700 focus:border-[#EAB308] rounded-lg px-3 py-1.5 text-xs text-white outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => enviarPreguntaAnonimaComercio(sol)}
+              className="px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-white/10 border border-white/15 text-xs font-bold text-[#EAB308] inline-flex items-center gap-1 cursor-pointer flex-shrink-0"
+            >
+              <Send className="w-3 h-3" /> Preguntar anónimamente
+            </button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
     <div className="space-y-5">
-      {/* BARRA SUPERIOR DE NAVEGACIÓN */}
-      {!soloComercio && (
+      {!esComercio && (
         <div className="bg-[#242424] border border-white/10 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
           <div className="bg-[#161616] border border-white/10 rounded-xl p-1 inline-flex flex-wrap gap-1">
             <button
               type="button"
               onClick={() => setSubVista('compulsas')}
               className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                subVista === 'compulsas'
-                  ? 'bg-[#D4EE36] text-black'
-                  : 'text-gray-300 hover:text-white'
+                subVista === 'compulsas' ? 'bg-[#D4EE36] text-black' : 'text-gray-300 hover:text-white'
               }`}
             >
-              <Scale className="w-3.5 h-3.5" /> Compulsas y Comparador ({solicitudes.length})
+              <Scale className="w-3.5 h-3.5" /> Pedidos de Cotización y Respuestas ({solicitudesDeMiEmpresa.length})
             </button>
 
-            <button
-              type="button"
-              onClick={() => setSubVista('portal_comercio')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                subVista === 'portal_comercio'
-                  ? 'bg-[#D4EE36] text-black'
-                  : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" /> Portal de Comercios (Mostrador)
-            </button>
+            {esSuperAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSubVista('portal_comercio')}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    subVista === 'portal_comercio' ? 'bg-[#D4EE36] text-black' : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  <Store className="w-3.5 h-3.5" /> Portal de Comercios (Mostrador)
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setSubVista('empresas')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                subVista === 'empresas'
-                  ? 'bg-[#D4EE36] text-black'
-                  : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5" /> App Maestra · Empresas y Comercios ({empresas.length})
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setSubVista('empresas')}
+                  className={`px-3.5 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    subVista === 'empresas' ? 'bg-[#D4EE36] text-black' : 'text-gray-300 hover:text-white'
+                  }`}
+                >
+                  <Crown className="w-3.5 h-3.5" /> App Maestra · Empresas y Comercios ({empresas.length})
+                </button>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            {subVista === 'empresas' ? (
+            {subVista === 'empresas' && esSuperAdmin ? (
               <button
                 type="button"
                 onClick={() => {
@@ -1218,48 +1021,37 @@ export default function ModuloCompulsaYComercios({
                   setTextoWhatsAppPegado('');
                   setTipoZonaEntrega('obra');
                   setZonaEntregaOtroTexto('');
-                  setItemsSol([
-                    { id: `rfq-${Date.now()}`, cantidad: 100, unidad: 'BOLSAS', descripcion: '' },
-                  ]);
+                  setItemsSol([{ id: `rfq-${Date.now()}`, cantidad: 100, unidad: 'BOLSAS', descripcion: '' }]);
                   setModalNuevaSol(true);
                 }}
                 className="bg-[#EAB308] hover:bg-[#CA9A04] text-black px-4 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow"
               >
-                <Plus className="w-4 h-4 stroke-[2.5]" /> Nueva Compulsa de Precios
+                <Plus className="w-4 h-4 stroke-[2.5]" /> Nuevo Pedido de Cotización
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* SUBVISTA 1: COMPULSAS DE PRECIOS Y COMPARADOR DE OFERTAS              */}
-      {/* ===================================================================== */}
-      {subVista === 'compulsas' && !soloComercio && (
+      {subVista === 'compulsas' && !esComercio && (
         <div className="space-y-4">
-          {solicitudes.length === 0 ? (
+          {solicitudesDeMiEmpresa.length === 0 ? (
             <div className="bg-[#242424] border border-white/10 rounded-2xl p-10 text-center space-y-2">
               <Scale className="w-8 h-8 text-[#D4EE36] mx-auto" />
-              <div className="text-sm font-extrabold text-white">
-                Todavía no creaste ninguna Compulsa de Precios
-              </div>
+              <div className="text-sm font-extrabold text-white">Todavía no cargaste ningún Pedido de Cotización</div>
               <p className="text-xs text-gray-400 max-w-md mx-auto">
-                Cargá un listado de materiales (desde PDF, Excel, imagen o pegando un mensaje de WhatsApp) y recibí ofertas anónimas de varios corralones.
+                Tocá &ldquo;+ Nuevo Pedido de Cotización&rdquo; para subir tu listado de materiales y comparar las respuestas de los comercios.
               </p>
             </div>
           ) : (
-            solicitudes.map((sol) => {
+            solicitudesDeMiEmpresa.map((sol) => {
               const ofertas = cotizaciones
                 .filter((c) => String(c.solicitud_id) === String(sol.id))
                 .sort((a, b) => Number(a.total || 0) - Number(b.total || 0));
-
               const mejorOferta = ofertas[0] || null;
 
               return (
-                <div
-                  key={sol.id}
-                  className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4 shadow-xl"
-                >
+                <div key={sol.id} className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4 shadow-xl">
                   <div className="flex flex-wrap justify-between items-start gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1281,14 +1073,11 @@ export default function ModuloCompulsaYComercios({
                               : 'bg-sky-950/70 border-sky-600/50 text-sky-300'
                           }`}
                         >
-                          {sol.estado} · {ofertas.length}{' '}
-                          {ofertas.length === 1 ? 'oferta recibida' : 'ofertas recibidas'}
+                          {sol.estado} · {ofertas.length} {ofertas.length === 1 ? 'respuesta' : 'respuestas'}
                         </span>
                       </div>
-
                       <div className="text-xs text-gray-400 mt-1.5">
-                        Solicita: <strong className="text-gray-200">{sol.constructora_nombre}</strong>{' '}
-                        (oculta al comercio hasta adjudicar) · {(sol.items || []).length} ítems solicitados
+                        Solicita: <strong className="text-gray-200">{sol.constructora_nombre}</strong> (oculta al comercio hasta adjudicar) · {(sol.items || []).length} ítems
                       </div>
                     </div>
 
@@ -1301,23 +1090,34 @@ export default function ModuloCompulsaYComercios({
                         <ClipboardCopy className="w-3.5 h-3.5 text-[#EAB308]" /> Copiar Pedido Anónimo
                       </button>
 
-                      {sol.estado !== 'Adjudicada' && (
+                      {esSuperAdmin && sol.estado !== 'Adjudicada' && (
                         <button
                           type="button"
                           onClick={() => abrirModalCotizarComercio(sol)}
                           className="px-3.5 py-1.5 rounded-xl bg-[#D4EE36] hover:bg-[#c3de28] text-black text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Store className="w-3.5 h-3.5" /> Simular / Cargar Cotización Comercio
+                          <Store className="w-3.5 h-3.5" /> Simular Cotización Comercio
                         </button>
                       )}
                     </div>
+                  </div>
+
+                  <div className="bg-[#181818] border border-white/10 rounded-xl p-3 space-y-1 text-xs">
+                    {(sol.items || []).map((it: ItemSolicitudRfq) => (
+                      <div key={it.id} className="flex justify-between gap-2 text-gray-200">
+                        <span className="truncate">{it.descripcion}</span>
+                        <span className="font-extrabold text-[#D4EE36] flex-shrink-0">
+                          {it.cantidad} {it.unidad}
+                        </span>
+                      </div>
+                    ))}
                   </div>
 
                   {renderBloqueAclaracionesPublicas(sol, false)}
 
                   {ofertas.length === 0 ? (
                     <div className="bg-[#181818] border border-dashed border-white/10 rounded-xl p-4 text-xs text-gray-400">
-                      Esperando cotizaciones de los comercios de la zona.
+                      Esperando cotizaciones de los comercios de la zona. Apenas respondan aparecerán aquí comparadas automáticamente.
                     </div>
                   ) : (
                     <div className="overflow-x-auto border border-white/10 rounded-xl">
@@ -1337,11 +1137,7 @@ export default function ModuloCompulsaYComercios({
                             const esMasBarata = idx === 0;
                             const diferenciaPct =
                               mejorOferta && Number(mejorOferta.total) > 0 && idx > 0
-                                ? Math.round(
-                                    ((Number(of.total) - Number(mejorOferta.total)) /
-                                      Number(mejorOferta.total)) *
-                                      100
-                                  )
+                                ? Math.round(((Number(of.total) - Number(mejorOferta.total)) / Number(mejorOferta.total)) * 100)
                                 : 0;
 
                             return (
@@ -1357,51 +1153,34 @@ export default function ModuloCompulsaYComercios({
                               >
                                 <td className="py-3 px-3">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-extrabold text-white">
-                                      {of.comercio_nombre}
-                                    </span>
+                                    <span className="font-extrabold text-white">{of.comercio_nombre}</span>
                                     {esMasBarata && (
                                       <span className="px-2 py-0.5 rounded bg-[#D4EE36]/20 text-[#D4EE36] text-[10px] font-extrabold inline-flex items-center gap-1">
                                         <Award className="w-3 h-3" /> Mejor Precio
                                       </span>
                                     )}
                                     {diferenciaPct > 0 && (
-                                      <span className="text-[10px] text-rose-300 font-semibold">
-                                        (+{diferenciaPct}%)
-                                      </span>
+                                      <span className="text-[10px] text-rose-300 font-semibold">(+{diferenciaPct}%)</span>
                                     )}
                                   </div>
-                                  {of.observaciones && (
-                                    <div className="text-[11px] text-gray-400 mt-0.5">
-                                      {of.observaciones}
-                                    </div>
-                                  )}
+                                  {of.observaciones && <div className="text-[11px] text-gray-400 mt-0.5">{of.observaciones}</div>}
                                 </td>
-
                                 <td className="py-3 px-3 text-gray-200 font-semibold">
                                   <span className="inline-flex items-center gap-1">
-                                    <CreditCard className="w-3.5 h-3.5 text-[#EAB308]" />
-                                    {of.forma_pago}
+                                    <CreditCard className="w-3.5 h-3.5 text-[#EAB308]" /> {of.forma_pago}
                                   </span>
                                 </td>
-
                                 <td className="py-3 px-3 text-gray-200">
                                   <span className="inline-flex items-center gap-1">
-                                    <Clock className="w-3.5 h-3.5 text-sky-400" />
-                                    {of.plazo_entrega}
+                                    <Clock className="w-3.5 h-3.5 text-sky-400" /> {of.plazo_entrega}
                                   </span>
                                 </td>
-
                                 <td className="py-3 px-3 text-right text-gray-300">
-                                  {Number(of.costo_flete || 0) > 0
-                                    ? `${of.moneda} $${numArg(of.costo_flete)}`
-                                    : 'Bonificado'}
+                                  {Number(of.costo_flete || 0) > 0 ? `${of.moneda} $${numArg(of.costo_flete)}` : 'Bonificado'}
                                 </td>
-
                                 <td className="py-3 px-3 text-right font-extrabold text-white text-sm">
                                   {of.moneda} ${numArg(of.total)}
                                 </td>
-
                                 <td className="py-3 px-3 text-right">
                                   {of.adjudicada ? (
                                     <span className="px-3 py-1.5 rounded-xl bg-emerald-500 text-black text-xs font-extrabold inline-flex items-center gap-1">
@@ -1433,10 +1212,7 @@ export default function ModuloCompulsaYComercios({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* SUBVISTA 2: PORTAL DE COMERCIOS (VISTA DE MOSTRADOR)                  */}
-      {/* ===================================================================== */}
-      {subVista === 'portal_comercio' && (
+      {subVista === 'portal_comercio' && (esComercio || esSuperAdmin) && (
         <div className="space-y-4">
           <div className="bg-[#242424] border border-[#D4EE36]/30 rounded-2xl p-5 flex flex-wrap justify-between items-center gap-3">
             <div>
@@ -1462,10 +1238,7 @@ export default function ModuloCompulsaYComercios({
               {solicitudes
                 .filter((s) => s.estado === 'Abierta')
                 .map((sol) => (
-                  <div
-                    key={sol.id}
-                    className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4"
-                  >
+                  <div key={sol.id} className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-4">
                     <div className="flex flex-wrap justify-between items-start gap-3">
                       <div>
                         <div className="flex items-center gap-2">
@@ -1476,7 +1249,6 @@ export default function ModuloCompulsaYComercios({
                             Cierre: <strong className="text-white">{sol.fecha_limite || 'Abierto'}</strong>
                           </span>
                         </div>
-
                         <div className="text-sm font-extrabold text-white mt-1.5 flex items-center gap-1.5">
                           <MapPin className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
                           <span>Entrega: {sol.zona_entrega}</span>
@@ -1514,35 +1286,26 @@ export default function ModuloCompulsaYComercios({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* SUBVISTA 3: APP MAESTRA · TITULARES DE EMPRESAS Y COMERCIOS           */}
-      {/* ===================================================================== */}
-      {subVista === 'empresas' && !soloComercio && (
+      {subVista === 'empresas' && esSuperAdmin && (
         <div className="space-y-4">
-          <div className="bg-[#242424] border border-[#EAB308]/40 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
-            <div>
-              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                <Crown className="w-4 h-4 text-[#EAB308]" />
-                Panel Maestro de {NOMBRE_MARCA_APP} (Control del Creador)
-              </h3>
-              <p className="text-xs text-gray-400 mt-0.5">
-                Cada empresa o comercio que das de alta ingresa como <strong>Titular</strong> de su propia cuenta y puede sumar a sus propios invitados en Equipo.
-              </p>
-            </div>
+          <div className="bg-[#242424] border border-[#EAB308]/40 rounded-2xl p-4">
+            <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+              <Crown className="w-4 h-4 text-[#EAB308]" />
+              Panel Maestro de {NOMBRE_MARCA_APP} (Control del Creador)
+            </h3>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Cada empresa o comercio ingresa como <strong>Titular</strong> de su propia cuenta y puede sumar a sus propios invitados en Equipo.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <Store className="w-4 h-4 text-[#D4EE36]" />
-                  Comercios y Corralones Titulares ({comerciosRegistrados.length})
-                </h3>
-              </div>
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Store className="w-4 h-4 text-[#D4EE36]" />
+                Comercios y Corralones Titulares ({comerciosRegistrados.length})
+              </h3>
               {comerciosRegistrados.length === 0 ? (
-                <p className="text-xs text-gray-400 py-4">
-                  Todavía no cargaste comercios. Agregá tus corralones y casas de sanitarios/electricidad de confianza para enviarles su bienvenida.
-                </p>
+                <p className="text-xs text-gray-400 py-4">Todavía no cargaste comercios.</p>
               ) : (
                 <div className="divide-y divide-white/10 text-xs">
                   {comerciosRegistrados.map((com) => (
@@ -1553,15 +1316,12 @@ export default function ModuloCompulsaYComercios({
                           <div className="text-[11px] text-gray-400">
                             Titular: <strong className="text-gray-200">{com.titular_nombre || com.nombre}</strong> · {(com.rubros || []).join(', ')}
                           </div>
-                          {com.email && (
-                            <div className="text-[11px] text-[#D4EE36] mt-0.5">{com.email}</div>
-                          )}
+                          {com.email && <div className="text-[11px] text-[#D4EE36] mt-0.5">{com.email}</div>}
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full bg-emerald-950/70 border border-emerald-700/50 text-emerald-300 text-[10px] font-bold">
                           Titular Comercio
                         </span>
                       </div>
-
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
@@ -1592,16 +1352,12 @@ export default function ModuloCompulsaYComercios({
             </div>
 
             <div className="bg-[#242424] border border-white/10 rounded-2xl p-5 space-y-3">
-              <div className="flex justify-between items-center">
-                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-[#EAB308]" />
-                  Empresas Constructoras Titulares ({constructorasRegistradas.length})
-                </h3>
-              </div>
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-[#EAB308]" />
+                Empresas Constructoras Titulares ({constructorasRegistradas.length})
+              </h3>
               {constructorasRegistradas.length === 0 ? (
-                <p className="text-xs text-gray-400 py-4">
-                  Cargá aquí las empresas constructoras (como MB Arquitectura SA o MF Constructora). Cada una entra como Titular independiente con su propio Equipo.
-                </p>
+                <p className="text-xs text-gray-400 py-4">Todavía no cargaste empresas constructoras.</p>
               ) : (
                 <div className="divide-y divide-white/10 text-xs">
                   {constructorasRegistradas.map((cons) => (
@@ -1612,15 +1368,12 @@ export default function ModuloCompulsaYComercios({
                           <div className="text-[11px] text-gray-400">
                             Titular: <strong className="text-gray-200">{cons.titular_nombre || cons.nombre}</strong> · {cons.zona}
                           </div>
-                          {cons.email && (
-                            <div className="text-[11px] text-[#EAB308] mt-0.5">{cons.email}</div>
-                          )}
+                          {cons.email && <div className="text-[11px] text-[#EAB308] mt-0.5">{cons.email}</div>}
                         </div>
                         <span className="px-2.5 py-0.5 rounded-full bg-[#EAB308]/15 border border-[#EAB308]/40 text-[#EAB308] text-[10px] font-bold">
                           Titular Empresa
                         </span>
                       </div>
-
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
@@ -1653,9 +1406,6 @@ export default function ModuloCompulsaYComercios({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 1: NUEVA COMPULSA DE PRECIOS                                    */}
-      {/* ===================================================================== */}
       {modalNuevaSol &&
         montado &&
         createPortal(
@@ -1663,9 +1413,7 @@ export default function ModuloCompulsaYComercios({
             <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
               <div className="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                 <div>
-                  <h3 className="text-base font-extrabold text-white">
-                    Nueva Compulsa de Precios (Pedido Anónimo a Comercios)
-                  </h3>
+                  <h3 className="text-base font-extrabold text-white">Nuevo Pedido de Cotización (Anónimo a Comercios)</h3>
                   <p className="text-xs text-gray-400">
                     Subí un Excel, PDF o imagen, o pegá directamente un listado copiado de WhatsApp
                   </p>
@@ -1679,13 +1427,9 @@ export default function ModuloCompulsaYComercios({
                 </button>
               </div>
 
-              <form
-                ref={refModalSol}
-                onSubmit={crearSolicitudCotizacion}
-                className="p-6 overflow-y-auto space-y-4 text-xs"
-              >
+              <form ref={refModalSol} onSubmit={crearSolicitudCotizacion} className="p-6 overflow-y-auto space-y-4 text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer bg-[#1C1C1C] transition-colors">
+                  <label className="border-2 border-dashed border-gray-700 hover:border-[#D4EE36] rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer bg-[#1C1C1C]">
                     {leyendoArchivo ? (
                       <Loader2 className="w-5 h-5 text-[#D4EE36] animate-spin mb-1.5" />
                     ) : (
@@ -1695,26 +1439,16 @@ export default function ModuloCompulsaYComercios({
                       </div>
                     )}
                     <span className="font-extrabold text-[#D4EE36]">
-                      {leyendoArchivo
-                        ? 'Leyendo archivo...'
-                        : 'Subir Excel (.xlsx/.csv), PDF o Imagen'}
+                      {leyendoArchivo ? 'Leyendo archivo...' : 'Subir Excel (.xlsx/.csv), PDF o Imagen'}
                     </span>
-                    <span className="text-[10px] text-gray-400 mt-1">
-                      Detecta automáticamente cantidades, unidades y materiales
-                    </span>
-                    <input
-                      type="file"
-                      accept=".pdf,image/*,.xlsx,.xls,.csv"
-                      onChange={importarItemsDesdeArchivo}
-                      className="hidden"
-                    />
+                    <span className="text-[10px] text-gray-400 mt-1">Detecta automáticamente cantidades, unidades y materiales</span>
+                    <input type="file" accept=".pdf,image/*,.xlsx,.xls,.csv" onChange={importarItemsDesdeArchivo} className="hidden" />
                   </label>
 
                   <div className="bg-[#1C1C1C] border border-gray-700 rounded-xl p-3 flex flex-col justify-between space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="font-extrabold text-emerald-400 flex items-center gap-1.5">
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        Pegar lista desde WhatsApp:
+                        <MessageSquare className="w-3.5 h-3.5" /> Pegar lista desde WhatsApp:
                       </span>
                       <button
                         type="button"
@@ -1729,27 +1463,22 @@ export default function ModuloCompulsaYComercios({
                       rows={2}
                       value={textoWhatsAppPegado}
                       onChange={(e) => setTextoWhatsAppPegado(e.target.value)}
-                      placeholder={`Pegá acá el mensaje de WhatsApp, ej:\n100 bolsas cemento Loma Negra\n50 barras hierro del 8\n20 m3 arena gruesa`}
+                      placeholder={`Pegá acá el mensaje de WhatsApp, ej:\n100 bolsas cemento Loma Negra\n50 barras hierro del 8`}
                       className="w-full bg-[#141414] border border-gray-800 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs text-white resize-none outline-none"
                     />
                   </div>
                 </div>
 
-                {/* RUBRO + OBRA INTERNA + ZONA DE ENTREGA */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className={`relative ${dropAbierto === 'rubro_sol' ? 'z-[200]' : 'z-40'}`}>
-                    <label className="block font-bold text-gray-200 mb-1.5">
-                      Rubro de la Compulsa <span className="text-[#EAB308]">*</span>
-                    </label>
+                    <label className="block font-bold text-gray-200 mb-1.5">Rubro del Pedido *</label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'rubro_sol' ? null : 'rubro_sol'))
-                      }
-                      className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                      onClick={() => setDropAbierto((prev) => (prev === 'rubro_sol' ? null : 'rubro_sol'))}
+                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
                     >
                       <span className="truncate">{rubroSol}</span>
-                      <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
                     </button>
                     {dropAbierto === 'rubro_sol' && (
                       <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210] max-h-56 overflow-y-auto">
@@ -1776,17 +1505,15 @@ export default function ModuloCompulsaYComercios({
                     <label className="block font-bold text-gray-200 mb-1.5">Obra Interna</label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'obra_sol' ? null : 'obra_sol'))
-                      }
-                      className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                      onClick={() => setDropAbierto((prev) => (prev === 'obra_sol' ? null : 'obra_sol'))}
+                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
                     >
                       <span className="truncate">
                         {proyectoSeleccionadoSol
                           ? `${proyectoSeleccionadoSol.codigo} · ${proyectoSeleccionadoSol.nombre}`
-                          : 'General del Estudio'}
+                          : 'General de la Empresa'}
                       </span>
-                      <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
                     </button>
                     {dropAbierto === 'obra_sol' && (
                       <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210] max-h-56 overflow-y-auto">
@@ -1798,7 +1525,7 @@ export default function ModuloCompulsaYComercios({
                           }}
                           className="w-full px-4 py-2 text-left text-xs font-bold text-gray-300 hover:bg-white/5 cursor-pointer"
                         >
-                          General del Estudio
+                          General de la Empresa
                         </button>
                         {proyectos.map((p) => (
                           <button
@@ -1819,20 +1546,14 @@ export default function ModuloCompulsaYComercios({
                   </div>
 
                   <div className={`relative ${dropAbierto === 'zona_sol' ? 'z-[200]' : 'z-20'}`}>
-                    <label className="block font-bold text-gray-200 mb-1.5">
-                      Zona de Entrega (Visible al comercio) <span className="text-[#EAB308]">*</span>
-                    </label>
+                    <label className="block font-bold text-gray-200 mb-1.5">Zona de Entrega (Visible al comercio) *</label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'zona_sol' ? null : 'zona_sol'))
-                      }
+                      onClick={() => setDropAbierto((prev) => (prev === 'zona_sol' ? null : 'zona_sol'))}
                       className="w-full bg-[#1C1C1C] border border-[#D4EE36]/60 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-[#D4EE36] flex items-center justify-between cursor-pointer"
                     >
-                      <span className="truncate">
-                        {ZONAS_ENTREGA_OPCIONES.find((z) => z.id === tipoZonaEntrega)?.label}
-                      </span>
-                      <ChevronDown className="w-4 h-4 text-[#D4EE36] flex-shrink-0" />
+                      <span className="truncate">{ZONAS_ENTREGA_OPCIONES.find((z) => z.id === tipoZonaEntrega)?.label}</span>
+                      <ChevronDown className="w-4 h-4 text-[#D4EE36]" />
                     </button>
                     {dropAbierto === 'zona_sol' && (
                       <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
@@ -1861,14 +1582,13 @@ export default function ModuloCompulsaYComercios({
                     <MapPin className="w-3.5 h-3.5 text-[#EAB308]" />
                     <span>Ubicación de entrega que verá el comercio:</span>
                   </div>
-
                   {tipoZonaEntrega === 'otro' ? (
                     <input
                       type="text"
                       required
                       value={zonaEntregaOtroTexto}
                       onChange={(e) => setZonaEntregaOtroTexto(e.target.value)}
-                      placeholder="Pegá el enlace de Google Maps (https://maps.app.goo.gl/...) o escribí la dirección exacta de entrega"
+                      placeholder="Pegá el enlace de Google Maps o escribí la dirección exacta de entrega"
                       className="w-full bg-[#141414] border border-[#EAB308]/60 rounded-lg px-3 py-2 text-xs text-white outline-none"
                     />
                   ) : (
@@ -1880,23 +1600,15 @@ export default function ModuloCompulsaYComercios({
 
                 <div className="space-y-2">
                   <div className="flex justify-between items-center">
-                    <span className="font-extrabold text-white">
-                      Listado de Materiales ({itemsSol.length})
-                    </span>
+                    <span className="font-extrabold text-white">Listado de Materiales ({itemsSol.length})</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setItemsSol((prev) => [
-                          ...prev,
-                          { id: `rfq-${Date.now()}`, cantidad: 1, unidad: 'C/U', descripcion: '' },
-                        ])
-                      }
+                      onClick={() => setItemsSol((prev) => [...prev, { id: `rfq-${Date.now()}`, cantidad: 1, unidad: 'C/U', descripcion: '' }])}
                       className="px-2.5 py-1 rounded-lg bg-[#D4EE36] text-black font-extrabold cursor-pointer"
                     >
                       + Agregar ítem
                     </button>
                   </div>
-
                   <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
                     {itemsSol.map((it, idx) => (
                       <div key={it.id} className="grid grid-cols-12 gap-2 items-center">
@@ -1907,9 +1619,7 @@ export default function ModuloCompulsaYComercios({
                           value={it.cantidad || ''}
                           onChange={(e) =>
                             setItemsSol((prev) =>
-                              prev.map((x, i) =>
-                                i === idx ? { ...x, cantidad: parseFloat(e.target.value) || 0 } : x
-                              )
+                              prev.map((x, i) => (i === idx ? { ...x, cantidad: parseFloat(e.target.value) || 0 } : x))
                             )
                           }
                           className="col-span-2 bg-[#141414] border border-gray-700 rounded-lg px-2 py-1.5 text-white text-center font-bold"
@@ -1918,32 +1628,22 @@ export default function ModuloCompulsaYComercios({
                           type="text"
                           value={it.unidad}
                           onChange={(e) =>
-                            setItemsSol((prev) =>
-                              prev.map((x, i) => (i === idx ? { ...x, unidad: e.target.value } : x))
-                            )
+                            setItemsSol((prev) => prev.map((x, i) => (i === idx ? { ...x, unidad: e.target.value } : x)))
                           }
                           className="col-span-2 bg-[#141414] border border-gray-700 rounded-lg px-2 py-1.5 text-white text-center"
                         />
                         <input
                           type="text"
-                          placeholder="Descripción técnica del material (marca, tipo, medida)"
+                          placeholder="Descripción técnica del material"
                           value={it.descripcion}
                           onChange={(e) =>
-                            setItemsSol((prev) =>
-                              prev.map((x, i) =>
-                                i === idx ? { ...x, descripcion: e.target.value } : x
-                              )
-                            )
+                            setItemsSol((prev) => prev.map((x, i) => (i === idx ? { ...x, descripcion: e.target.value } : x)))
                           }
                           className="col-span-7 bg-[#141414] border border-gray-700 rounded-lg px-2.5 py-1.5 text-white"
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            setItemsSol((prev) =>
-                              prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev
-                            )
-                          }
+                          onClick={() => setItemsSol((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))}
                           className="col-span-1 text-gray-400 hover:text-rose-400 flex justify-center cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1954,19 +1654,11 @@ export default function ModuloCompulsaYComercios({
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-gray-800">
-                  <button
-                    type="button"
-                    onClick={() => setModalNuevaSol(false)}
-                    className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer"
-                  >
+                  <button type="button" onClick={() => setModalNuevaSol(false)} className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer">
                     Cancelar
                   </button>
-                  <button
-                    type="submit"
-                    disabled={guardando}
-                    className="bg-[#EAB308] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer"
-                  >
-                    {guardando ? 'Publicando...' : 'Publicar Compulsa'}
+                  <button type="submit" disabled={guardando} className="bg-[#EAB308] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer">
+                    {guardando ? 'Publicando...' : 'Publicar Pedido'}
                   </button>
                 </div>
               </form>
@@ -1975,22 +1667,16 @@ export default function ModuloCompulsaYComercios({
           document.body
         )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 2: COTIZAR PEDIDO                                               */}
-      {/* ===================================================================== */}
       {solicitudCotizando &&
+        (esComercio || esSuperAdmin) &&
         montado &&
         createPortal(
           <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
             <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
               <div className="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
                 <div>
-                  <h3 className="text-base font-extrabold text-white">
-                    Cotizar Pedido · {solicitudCotizando.zona_entrega}
-                  </h3>
-                  <p className="text-xs text-gray-400">
-                    Autocompletá desde tu presupuesto en PDF o cargá precios unitarios, flete y financiación
-                  </p>
+                  <h3 className="text-base font-extrabold text-white">Cotizar Pedido · {solicitudCotizando.zona_entrega}</h3>
+                  <p className="text-xs text-gray-400">Autocompletá desde tu presupuesto en PDF o cargá precios unitarios, flete y financiación</p>
                 </div>
                 <button
                   type="button"
@@ -2001,11 +1687,7 @@ export default function ModuloCompulsaYComercios({
                 </button>
               </div>
 
-              <form
-                ref={refModalCot}
-                onSubmit={enviarCotizacionComercio}
-                className="p-6 overflow-y-auto space-y-4 text-xs"
-              >
+              <form ref={refModalCot} onSubmit={enviarCotizacionComercio} className="p-6 overflow-y-auto space-y-4 text-xs">
                 <div className="bg-[#1C1C1C] border border-dashed border-[#D4EE36]/50 rounded-xl p-3.5 space-y-2">
                   <label className="flex flex-col sm:flex-row items-center justify-between gap-3 cursor-pointer">
                     <div className="flex items-center gap-2.5">
@@ -2016,9 +1698,7 @@ export default function ModuloCompulsaYComercios({
                       )}
                       <div>
                         <div className="font-extrabold text-[#D4EE36]">
-                          {leyendoPresupuestoProveedor
-                            ? 'Leyendo valores de tu presupuesto...'
-                            : 'Autocompletar precios desde tu Presupuesto en PDF o Imagen'}
+                          {leyendoPresupuestoProveedor ? 'Leyendo valores...' : 'Autocompletar precios desde tu Presupuesto en PDF o Imagen'}
                         </div>
                         <div className="text-[10px] text-gray-400">
                           Solo extrae los valores numéricos. El PDF se descarta al instante y nunca se envía al comprador.
@@ -2028,14 +1708,8 @@ export default function ModuloCompulsaYComercios({
                     <span className="px-3 py-1.5 rounded-lg bg-[#D4EE36] text-black font-extrabold text-[11px] flex-shrink-0">
                       Seleccionar PDF
                     </span>
-                    <input
-                      type="file"
-                      accept=".pdf,image/*"
-                      onChange={leerPresupuestoProveedorEfimero}
-                      className="hidden"
-                    />
+                    <input type="file" accept=".pdf,image/*" onChange={leerPresupuestoProveedorEfimero} className="hidden" />
                   </label>
-
                   {infoLecturaProveedor && (
                     <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-lg px-3 py-1.5 text-[11px] text-emerald-300 flex items-center gap-1.5">
                       <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
@@ -2046,16 +1720,13 @@ export default function ModuloCompulsaYComercios({
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-bold text-gray-200 mb-1.5">
-                      Comercio / Corralón que cotiza <span className="text-[#EAB308]">*</span>
-                    </label>
+                    <label className="block font-bold text-gray-200 mb-1.5">Comercio / Corralón que cotiza *</label>
                     <input
                       type="text"
                       required
                       list="comercios-rfq-list"
                       value={comercioNombreManual}
                       onChange={(e) => setComercioNombreManual(e.target.value)}
-                      placeholder="Nombre del comercio"
                       className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white font-bold"
                     />
                     <datalist id="comercios-rfq-list">
@@ -2065,21 +1736,15 @@ export default function ModuloCompulsaYComercios({
                     </datalist>
                   </div>
 
-                  <div
-                    className={`relative ${dropAbierto === 'forma_pago_cot' ? 'z-[200]' : 'z-30'}`}
-                  >
+                  <div className={`relative ${dropAbierto === 'forma_pago_cot' ? 'z-[200]' : 'z-30'}`}>
                     <label className="block font-bold text-gray-200 mb-1.5">Financiación / Pago</label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) =>
-                          prev === 'forma_pago_cot' ? null : 'forma_pago_cot'
-                        )
-                      }
-                      className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                      onClick={() => setDropAbierto((prev) => (prev === 'forma_pago_cot' ? null : 'forma_pago_cot'))}
+                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
                     >
                       <span className="truncate">{formaPagoCot}</span>
-                      <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
                     </button>
                     {dropAbierto === 'forma_pago_cot' && (
                       <div className="absolute left-0 right-0 mt-1.5 bg-[#1C1C1C] border border-gray-700 rounded-2xl shadow-2xl py-2 z-[210]">
@@ -2108,7 +1773,6 @@ export default function ModuloCompulsaYComercios({
                       type="text"
                       value={plazoEntregaCot}
                       onChange={(e) => setPlazoEntregaCot(e.target.value)}
-                      placeholder="Ej. 24 hs / Inmediato"
                       className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
                     />
                   </div>
@@ -2132,7 +1796,6 @@ export default function ModuloCompulsaYComercios({
                     <tbody className="divide-y divide-gray-800">
                       {(solicitudCotizando.items || []).map((it: ItemSolicitudRfq) => {
                         const pu = Number(preciosPorItem[it.id] || 0);
-                        const sub = Number(it.cantidad || 0) * pu;
                         return (
                           <tr key={it.id}>
                             <td className="py-2 px-3 font-bold text-gray-300">
@@ -2146,17 +1809,14 @@ export default function ModuloCompulsaYComercios({
                                 step="any"
                                 value={preciosPorItem[it.id] || ''}
                                 onChange={(e) =>
-                                  setPreciosPorItem((prev) => ({
-                                    ...prev,
-                                    [it.id]: parseFloat(e.target.value) || 0,
-                                  }))
+                                  setPreciosPorItem((prev) => ({ ...prev, [it.id]: parseFloat(e.target.value) || 0 }))
                                 }
                                 placeholder="0.00"
                                 className="w-full bg-[#141414] border border-gray-700 rounded-lg px-2 py-1 text-right font-extrabold text-white"
                               />
                             </td>
                             <td className="py-2 px-3 text-right font-extrabold text-[#D4EE36]">
-                              ${numArg(sub)}
+                              ${numArg(Number(it.cantidad || 0) * pu)}
                             </td>
                           </tr>
                         );
@@ -2178,11 +1838,8 @@ export default function ModuloCompulsaYComercios({
                       className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-white text-right font-bold"
                     />
                   </div>
-
                   <div className="md:col-span-2">
-                    <label className="block font-bold text-gray-300 mb-1">
-                      Observaciones / Marcas ofrecidas
-                    </label>
+                    <label className="block font-bold text-gray-300 mb-1">Observaciones / Marcas ofrecidas</label>
                     <input
                       type="text"
                       value={obsCot}
@@ -2198,23 +1855,13 @@ export default function ModuloCompulsaYComercios({
                     <div className="text-sm font-extrabold text-[#D4EE36]">
                       Subtotal Oferta: {monedaCot} ${numArg(totalCotizacionActual)}
                     </div>
-                    <div className="text-[11px] font-bold text-[#EAB308]">
-                      * Estos valores no incluyen impuestos
-                    </div>
+                    <div className="text-[11px] font-bold text-[#EAB308]">* Estos valores no incluyen impuestos</div>
                   </div>
                   <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSolicitudCotizando(null)}
-                      className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer"
-                    >
+                    <button type="button" onClick={() => setSolicitudCotizando(null)} className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer">
                       Cancelar
                     </button>
-                    <button
-                      type="submit"
-                      disabled={guardando}
-                      className="bg-[#D4EE36] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer"
-                    >
+                    <button type="submit" disabled={guardando} className="bg-[#D4EE36] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer">
                       {guardando ? 'Enviando...' : 'Enviar Cotización al Comparador'}
                     </button>
                   </div>
@@ -2225,49 +1872,31 @@ export default function ModuloCompulsaYComercios({
           document.body
         )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 3: ALTA TITULAR DE EMPRESA O COMERCIO (APP MAESTRA)             */}
-      {/* ===================================================================== */}
       {modalNuevaEmpresa &&
+        esSuperAdmin &&
         montado &&
         createPortal(
           <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[9999] p-4 backdrop-blur-sm">
             <div className="bg-[#161616] border border-gray-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
               <div className="px-6 py-4 border-b border-gray-800 flex justify-between items-center">
-                <div>
-                  <h3 className="text-base font-extrabold text-white">
-                    Alta de Titular en {NOMBRE_MARCA_APP}
-                  </h3>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    El titular podrá ingresar con su cuenta y sumar a su propio equipo
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalNuevaEmpresa(false)}
-                  className="p-1.5 rounded-full bg-[#222] text-gray-400 hover:text-white cursor-pointer"
-                >
+                <h3 className="text-base font-extrabold text-white">Alta de Titular en {NOMBRE_MARCA_APP}</h3>
+                <button type="button" onClick={() => setModalNuevaEmpresa(false)} className="p-1.5 rounded-full bg-[#222] text-gray-400 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-
               <form ref={refModalEmp} onSubmit={guardarNuevaEmpresa} className="p-6 space-y-4 text-xs">
                 <div className="grid grid-cols-2 gap-2 bg-[#1E1E1E] p-1 rounded-xl">
                   <button
                     type="button"
                     onClick={() => setEmpTipo('comercio')}
-                    className={`py-2 rounded-lg font-extrabold cursor-pointer ${
-                      empTipo === 'comercio' ? 'bg-[#D4EE36] text-black' : 'text-gray-300'
-                    }`}
+                    className={`py-2 rounded-lg font-extrabold cursor-pointer ${empTipo === 'comercio' ? 'bg-[#D4EE36] text-black' : 'text-gray-300'}`}
                   >
                     Comercio / Corralón
                   </button>
                   <button
                     type="button"
                     onClick={() => setEmpTipo('constructora')}
-                    className={`py-2 rounded-lg font-extrabold cursor-pointer ${
-                      empTipo === 'constructora' ? 'bg-[#EAB308] text-black' : 'text-gray-300'
-                    }`}
+                    className={`py-2 rounded-lg font-extrabold cursor-pointer ${empTipo === 'constructora' ? 'bg-[#EAB308] text-black' : 'text-gray-300'}`}
                   >
                     Empresa / Constructora
                   </button>
@@ -2275,69 +1904,29 @@ export default function ModuloCompulsaYComercios({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold text-gray-300 mb-1">
-                      Nombre de la Empresa / Comercio *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={empNombre}
-                      onChange={(e) => setEmpNombre(e.target.value)}
-                      placeholder="Ej. MF Constructora"
-                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                    />
+                    <label className="block font-bold text-gray-300 mb-1">Nombre Empresa / Comercio *</label>
+                    <input type="text" required value={empNombre} onChange={(e) => setEmpNombre(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                   </div>
-
                   <div>
-                    <label className="block font-bold text-gray-300 mb-1">
-                      Nombre del Titular *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={empTitularNombre}
-                      onChange={(e) => setEmpTitularNombre(e.target.value)}
-                      placeholder="Ej. Zoe Fego"
-                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                    />
+                    <label className="block font-bold text-gray-300 mb-1">Nombre del Titular *</label>
+                    <input type="text" required value={empTitularNombre} onChange={(e) => setEmpTitularNombre(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-bold text-gray-300 mb-1">CUIT</label>
-                    <input
-                      type="text"
-                      value={empCuit}
-                      onChange={(e) => setEmpCuit(e.target.value)}
-                      placeholder="30-XXXXXXXX-X"
-                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                    />
+                    <input type="text" value={empCuit} onChange={(e) => setEmpCuit(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                   </div>
                   <div>
                     <label className="block font-bold text-gray-300 mb-1">WhatsApp</label>
-                    <input
-                      type="text"
-                      value={empWhatsapp}
-                      onChange={(e) => setEmpWhatsapp(e.target.value)}
-                      placeholder="11 XXXX-XXXX"
-                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                    />
+                    <input type="text" value={empWhatsapp} onChange={(e) => setEmpWhatsapp(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-300 mb-1">
-                    Correo del Titular (Google / Email) *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={empEmail}
-                    onChange={(e) => setEmpEmail(e.target.value)}
-                    placeholder="titular@gmail.com"
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                  />
+                  <label className="block font-bold text-gray-300 mb-1">Correo del Titular (Google / Email) *</label>
+                  <input type="email" required value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                 </div>
 
                 {empTipo === 'comercio' && (
@@ -2345,10 +1934,8 @@ export default function ModuloCompulsaYComercios({
                     <label className="block font-bold text-gray-300 mb-1">Rubro Principal</label>
                     <button
                       type="button"
-                      onClick={() =>
-                        setDropAbierto((prev) => (prev === 'rubro_emp' ? null : 'rubro_emp'))
-                      }
-                      className="w-full bg-[#1C1C1C] border border-gray-700 hover:border-gray-600 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
+                      onClick={() => setDropAbierto((prev) => (prev === 'rubro_emp' ? null : 'rubro_emp'))}
+                      className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white flex items-center justify-between cursor-pointer"
                     >
                       <span>{empRubro}</span>
                       <ChevronDown className="w-4 h-4 text-gray-400" />
@@ -2377,27 +1964,14 @@ export default function ModuloCompulsaYComercios({
 
                 <div>
                   <label className="block font-bold text-gray-300 mb-1">Zona de Cobertura</label>
-                  <input
-                    type="text"
-                    value={empZona}
-                    onChange={(e) => setEmpZona(e.target.value)}
-                    className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white"
-                  />
+                  <input type="text" value={empZona} onChange={(e) => setEmpZona(e.target.value)} className="w-full bg-[#1C1C1C] border border-gray-700 rounded-xl px-3.5 py-2.5 text-white" />
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-gray-800">
-                  <button
-                    type="button"
-                    onClick={() => setModalNuevaEmpresa(false)}
-                    className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer"
-                  >
+                  <button type="button" onClick={() => setModalNuevaEmpresa(false)} className="px-4 py-2 text-gray-400 hover:text-white cursor-pointer">
                     Cancelar
                   </button>
-                  <button
-                    type="submit"
-                    disabled={guardando}
-                    className="bg-[#D4EE36] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer"
-                  >
+                  <button type="submit" disabled={guardando} className="bg-[#D4EE36] text-black px-5 py-2 rounded-xl font-extrabold cursor-pointer">
                     {guardando ? 'Guardando...' : 'Registrar Titular y Enviar Bienvenida'}
                   </button>
                 </div>
@@ -2407,10 +1981,8 @@ export default function ModuloCompulsaYComercios({
           document.body
         )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 4: BIENVENIDA CÁLIDA INMEDIATA + LINK DE DESCARGA DE LA APP     */}
-      {/* ===================================================================== */}
       {empresaBienvenidaModal &&
+        esSuperAdmin &&
         montado &&
         createPortal(
           <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-[10010] p-4 backdrop-blur-sm">
@@ -2423,23 +1995,14 @@ export default function ModuloCompulsaYComercios({
                   <h3 className="text-lg font-extrabold text-white mt-1.5">
                     ¡{empresaBienvenidaModal.nombre} ya está en {NOMBRE_MARCA_APP}!
                   </h3>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Enviale ahora mismo el mensaje de bienvenida con el enlace directo de ingreso e instalación:
-                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setEmpresaBienvenidaModal(null)}
-                  className="p-1.5 rounded-full bg-[#222] text-gray-400 hover:text-white cursor-pointer"
-                >
+                <button type="button" onClick={() => setEmpresaBienvenidaModal(null)} className="p-1.5 rounded-full bg-[#222] text-gray-400 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-
               <div className="bg-[#121212] border border-white/10 rounded-xl p-3.5 text-xs text-gray-200 whitespace-pre-line leading-relaxed max-h-52 overflow-y-auto">
                 {generarMensajeBienvenidaEmpresa(empresaBienvenidaModal)}
               </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                 <button
                   type="button"
@@ -2451,7 +2014,6 @@ export default function ModuloCompulsaYComercios({
                 >
                   <MessageCircle className="w-4 h-4" /> Enviar WhatsApp
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -2462,7 +2024,6 @@ export default function ModuloCompulsaYComercios({
                 >
                   <Mail className="w-4 h-4" /> Enviar por Gmail
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {

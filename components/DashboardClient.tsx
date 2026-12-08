@@ -117,27 +117,32 @@ export default function DashboardClient({
       const savedNote = localStorage.getItem(`mb_notas_rapidas_${sesion?.empresa_id || 'default'}`);
       if (savedNote !== null) setNotaRapida(savedNote);
 
-      const ajustesRaw = localStorage.getItem('mb_ajustes_estudio');
+      const claveAjustes = sesion?.empresa_id
+        ? `mb_ajustes_estudio_${sesion.empresa_id}`
+        : 'mb_ajustes_estudio';
+      const ajustesRaw = localStorage.getItem(claveAjustes);
       const ajustes = ajustesRaw ? JSON.parse(ajustesRaw) : null;
 
-      if (sesion?.empresa_nombre && sesion.rol_b2b !== 'super_admin') {
-        setNombreEstudio(sesion.empresa_nombre);
-      } else if (ajustes?.nombreEstudio) {
+      if (ajustes?.nombreEstudio) {
         setNombreEstudio(ajustes.nombreEstudio);
+      } else if (sesion?.empresa_nombre) {
+        setNombreEstudio(sesion.empresa_nombre);
       } else {
         setNombreEstudio('MB Arquitectura SA');
       }
 
-      if (sesion?.nombre) {
-        setTitularEstudio(sesion.nombre);
-      } else if (ajustes?.titular) {
+      if (ajustes?.titular) {
         setTitularEstudio(ajustes.titular);
+      } else if (sesion?.nombre) {
+        setTitularEstudio(sesion.nombre);
       }
 
       const savedSub = localStorage.getItem('mb_estudio_sub');
       if (savedSub) setSubtituloEstudio(savedSub);
 
-      const savedApariencia = localStorage.getItem('mb_apariencia_estudio');
+      const savedApariencia = localStorage.getItem(
+        `mb_apariencia_estudio_${sesion?.empresa_id || 'default'}`
+      );
       if (savedApariencia) {
         setApariencia(JSON.parse(savedApariencia));
       }
@@ -600,7 +605,7 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 2. PROYECTOS EN CURSO + NOTAS RÁPIDAS Y RECORDATORIOS */}
+      {/* 2. PROYECTOS EN CURSO + NOTAS RÁPIDAS */}
       <div className="space-y-4 sm:space-y-6">
         <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
@@ -697,7 +702,7 @@ export default function DashboardClient({
           )}
         </div>
 
-        {/* NOTAS RÁPIDAS Y RECORDATORIOS */}
+        {/* NOTAS RÁPIDAS */}
         <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-5 shadow-xl">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
             <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -726,7 +731,7 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 3. BALANCE FINANCIERO Y EVOLUCIÓN + DISTRIBUCIÓN + AGENDA */}
+      {/* 3. BALANCE FINANCIERO + DISTRIBUCIÓN + AGENDA */}
       <div className="space-y-6">
         <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl p-4 sm:p-6 shadow-xl">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
@@ -1261,11 +1266,12 @@ export default function DashboardClient({
         </div>
       </div>
 
-      {/* 4. PIE DE PÁGINA */}
-      <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl px-5 py-4 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-gray-400 text-center">
+      {/* 4. PIE DE PÁGINA ALINEADO A LA IZQUIERDA (SIN SER TAPADO POR NEXA IA) */}
+      <div className="bg-[#1A1A1A] border border-gray-800 rounded-2xl px-5 py-4 pr-44 flex flex-wrap items-center gap-3 text-xs text-gray-400">
         <span className="inline-flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-[#D4EE36]" /> {tr('bovedaPrivada')}
         </span>
+        <span className="text-gray-600">·</span>
         <span>
           ObraClick · Creado por <strong className="text-[#D4EE36]">Alejandro Fego</strong>
         </span>
@@ -1280,7 +1286,18 @@ export default function DashboardClient({
         onGuardar={(nuevos) => {
           setApariencia(nuevos);
           try {
-            localStorage.setItem('mb_apariencia_estudio', JSON.stringify(nuevos));
+            const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+            const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+            localStorage.setItem(
+              `mb_apariencia_estudio_${sesion?.empresa_id || 'default'}`,
+              JSON.stringify(nuevos)
+            );
+            if (nuevos.logoUrl) {
+              localStorage.setItem(
+                `obraclick_logo_${sesion?.empresa_id || 'custom'}`,
+                nuevos.logoUrl
+              );
+            }
             document.documentElement.setAttribute(
               'data-con-fondo',
               nuevos.fondoUrl && nuevos.rendimiento !== 'liviano' ? 'true' : 'false'

@@ -120,9 +120,9 @@ const PALETAS_SISTEMA: {
 const TEXTOS: Record<Idioma, Record<string, string>> = {
   ES: {
     pref: 'PREFERENCIAS DEL ESTUDIO',
-    titulo: 'Ajustes del Estudio de Arquitectura y Diseño',
-    s1: '1. Datos e identidad del estudio',
-    nombreEstudio: 'Nombre del estudio',
+    titulo: 'Ajustes de la Empresa / Estudio',
+    s1: '1. Datos e identidad de la empresa',
+    nombreEstudio: 'Nombre de la empresa / estudio',
     titular: 'Profesional titular',
     matricula: 'Matrícula / Registro',
     ubicacionEmpresa: 'Ubicación / Enlace Google Maps de Mi Empresa (Depósito / Sede)',
@@ -143,7 +143,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     activa: '✓ Activa',
     s4: '4. Etapas, tipologías y formas de pago',
     etapasTitulo: 'Etapas de proyecto y obra',
-    tipologiasTitulo: 'Tipologías de obra del estudio',
+    tipologiasTitulo: 'Tipologías de obra',
     formasPagoTitulo: 'Formas de pago acordadas (Órdenes de Compra)',
     anadir: '+ Añadir',
     s5: '5. Respaldo y blindaje de datos (Copia de seguridad)',
@@ -152,10 +152,10 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
   },
   EN: {
     pref: 'STUDIO PREFERENCES',
-    titulo: 'Architecture & Design Studio Settings',
-    s1: '1. Studio identity & details',
-    nombreEstudio: 'Studio name',
-    titular: 'Lead architect / Owner',
+    titulo: 'Company / Studio Settings',
+    s1: '1. Company identity & details',
+    nombreEstudio: 'Company / Studio name',
+    titular: 'Owner / Lead architect',
     matricula: 'License / Registration',
     ubicacionEmpresa: 'Company Location / Google Maps Link (Warehouse / HQ)',
     s2: '2. Language, country & currency',
@@ -175,7 +175,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     activa: '✓ Active',
     s4: '4. Project stages, building types & payment terms',
     etapasTitulo: 'Project & construction stages',
-    tipologiasTitulo: 'Studio project typologies',
+    tipologiasTitulo: 'Project typologies',
     formasPagoTitulo: 'Agreed payment methods (Purchase Orders)',
     anadir: '+ Add',
     s5: '5. Data backup & security',
@@ -184,9 +184,9 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
   },
   PT: {
     pref: 'PREFERÊNCIAS DO ESCRITÓRIO',
-    titulo: 'Configurações do Escritório de Arquitetura e Design',
-    s1: '1. Dados e identidade do escritório',
-    nombreEstudio: 'Nome do escritório',
+    titulo: 'Configurações da Empresa / Escritório',
+    s1: '1. Dados e identidade da empresa',
+    nombreEstudio: 'Nome da empresa / escritório',
     titular: 'Profissional titular',
     matricula: 'Registro / CAU',
     ubicacionEmpresa: 'Localização / Link Google Maps da Minha Empresa',
@@ -207,7 +207,7 @@ const TEXTOS: Record<Idioma, Record<string, string>> = {
     activa: '✓ Ativa',
     s4: '4. Etapas, tipologias e formas de pagamento',
     etapasTitulo: 'Etapas de projeto e obra',
-    tipologiasTitulo: 'Tipologias de obra do escritório',
+    tipologiasTitulo: 'Tipologias de obra',
     formasPagoTitulo: 'Formas de pagamento acordadas (Ordens de Compra)',
     anadir: '+ Adicionar',
     s5: '5. Backup e segurança de dados',
@@ -238,12 +238,10 @@ export default function ModalAjustesEstudio({
   const t = TEXTOS[idioma];
   const [montado, setMontado] = useState(false);
 
-  const [nombreEstudio, setNombreEstudio] = useState('MB Arquitectura SA');
-  const [titular, setTitular] = useState('Alejandro Fego');
+  const [nombreEstudio, setNombreEstudio] = useState('');
+  const [titular, setTitular] = useState('');
   const [matricula, setMatricula] = useState('');
-  const [ubicacionEmpresa, setUbicacionEmpresa] = useState(
-    'Berazategui, Buenos Aires (https://maps.google.com/?q=Berazategui,+Buenos+Aires)'
-  );
+  const [ubicacionEmpresa, setUbicacionEmpresa] = useState('');
   const [pais, setPais] = useState('Argentina');
   const [monedasActivas, setMonedasActivas] = useState<string[]>(['USD', 'ARS']);
   const [monedaPrincipal, setMonedaPrincipal] = useState('ARS');
@@ -259,11 +257,12 @@ export default function ModalAjustesEstudio({
   const [dropAbierto, setDropAbierto] = useState<null | 'pais' | 'moneda'>(null);
   const refContenedor = useRef<HTMLDivElement>(null);
 
+  // Campos fiscales limpios (sin CUIT ni fecha precargada)
   const [esTitularSesion, setEsTitularSesion] = useState(true);
-  const [cuitEstudio, setCuitEstudio] = useState('30-71654321-9');
+  const [cuitEstudio, setCuitEstudio] = useState('');
   const [cbuEstudio, setCbuEstudio] = useState('');
   const [aliasEstudio, setAliasEstudio] = useState('');
-  const [inicioActividades, setInicioActividades] = useState('01/03/2020');
+  const [inicioActividades, setInicioActividades] = useState('');
   const [pinFinanzas, setPinFinanzas] = useState('');
 
   useEffect(() => {
@@ -280,43 +279,49 @@ export default function ModalAjustesEstudio({
     return () => document.removeEventListener('mousedown', cerrarDrop);
   }, []);
 
+  const obtenerClaveAjustes = () => {
+    try {
+      const sesionRaw = localStorage.getItem('mb_sesion_usuario');
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+      return sesion?.empresa_id ? `mb_ajustes_estudio_${sesion.empresa_id}` : 'mb_ajustes_estudio';
+    } catch {
+      return 'mb_ajustes_estudio';
+    }
+  };
+
   useEffect(() => {
     if (!abierto) return;
     setDropAbierto(null);
     try {
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
-      if (sesionRaw) {
-        const sesion = JSON.parse(sesionRaw);
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : null;
+
+      if (sesion) {
         const rolSis = String(sesion?.rol_sistema || 'Titular').toLowerCase();
-        setEsTitularSesion(rolSis.includes('titular'));
+        setEsTitularSesion(
+          Boolean(sesion?.es_titular_empresa) ||
+            sesion?.rol_b2b === 'super_admin' ||
+            rolSis.includes('titular')
+        );
       } else {
         setEsTitularSesion(true);
       }
 
-      const guardado = localStorage.getItem('mb_ajustes_estudio');
+      const claveStorage = obtenerClaveAjustes();
+      const guardado = localStorage.getItem(claveStorage);
+
       if (guardado) {
         const parsed = JSON.parse(guardado);
-        if (parsed.nombreEstudio) setNombreEstudio(parsed.nombreEstudio);
-        if (parsed.titular) setTitular(parsed.titular);
-        if (parsed.matricula !== undefined) setMatricula(parsed.matricula);
-        if (parsed.ubicacionEmpresa !== undefined) setUbicacionEmpresa(parsed.ubicacionEmpresa);
+        setNombreEstudio(parsed.nombreEstudio || sesion?.empresa_nombre || '');
+        setTitular(parsed.titular || sesion?.nombre || '');
+        setMatricula(parsed.matricula || '');
+        setUbicacionEmpresa(parsed.ubicacionEmpresa || '');
         if (parsed.pais) setPais(parsed.pais);
         if (Array.isArray(parsed.monedasActivas)) setMonedasActivas(parsed.monedasActivas);
         if (parsed.monedaPrincipal) setMonedaPrincipal(parsed.monedaPrincipal);
 
         if (Array.isArray(parsed.etapas) && parsed.etapas.length > 0) {
-          const tieneViejas = parsed.etapas.some(
-            (e: string) => e === 'Presupuesto y Compras' || e === 'Entrega y Post-Obra'
-          );
-          if (tieneViejas) {
-            setEtapas(ETAPAS_PROYECTO_REALES);
-            localStorage.setItem(
-              'mb_ajustes_estudio',
-              JSON.stringify({ ...parsed, etapas: ETAPAS_PROYECTO_REALES })
-            );
-          } else {
-            setEtapas(parsed.etapas);
-          }
+          setEtapas(parsed.etapas);
         } else {
           setEtapas(ETAPAS_PROYECTO_REALES);
         }
@@ -329,11 +334,22 @@ export default function ModalAjustesEstudio({
         } else {
           setFormasPago(FORMAS_PAGO_DEFAULT);
         }
-        if (parsed.cuitEstudio) setCuitEstudio(parsed.cuitEstudio);
-        if (parsed.cbuEstudio !== undefined) setCbuEstudio(parsed.cbuEstudio);
-        if (parsed.aliasEstudio !== undefined) setAliasEstudio(parsed.aliasEstudio);
-        if (parsed.inicioActividades) setInicioActividades(parsed.inicioActividades);
-        if (parsed.pinFinanzas !== undefined) setPinFinanzas(parsed.pinFinanzas);
+        setCuitEstudio(parsed.cuitEstudio || '');
+        setCbuEstudio(parsed.cbuEstudio || '');
+        setAliasEstudio(parsed.aliasEstudio || '');
+        setInicioActividades(parsed.inicioActividades || '');
+        setPinFinanzas(parsed.pinFinanzas || '');
+      } else {
+        // Empresa nueva: todo vacío excepto su nombre y titular
+        setNombreEstudio(sesion?.empresa_nombre || '');
+        setTitular(sesion?.nombre || '');
+        setMatricula('');
+        setUbicacionEmpresa('');
+        setCuitEstudio('');
+        setCbuEstudio('');
+        setAliasEstudio('');
+        setInicioActividades('');
+        setPinFinanzas('');
       }
     } catch {
       // Silencioso
@@ -353,9 +369,10 @@ export default function ModalAjustesEstudio({
     nuevasFormasPago: string[]
   ) => {
     try {
-      const actual = JSON.parse(localStorage.getItem('mb_ajustes_estudio') || '{}');
+      const claveStorage = obtenerClaveAjustes();
+      const actual = JSON.parse(localStorage.getItem(claveStorage) || '{}');
       localStorage.setItem(
-        'mb_ajustes_estudio',
+        claveStorage,
         JSON.stringify({
           ...actual,
           etapas: nuevasEtapas,
@@ -469,7 +486,7 @@ export default function ModalAjustesEstudio({
       ]);
 
       const respaldo = {
-        estudio: nombreEstudio,
+        estudio: nombreEstudio || 'ObraClick',
         fecha: new Date().toISOString(),
         proyectos: proyectos || [],
         clientes: clientes || [],
@@ -485,7 +502,7 @@ export default function ModalAjustesEstudio({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `respaldo_${nombreEstudio.replace(/\s+/g, '_')}_${
+      a.download = `respaldo_${(nombreEstudio || 'ObraClick').replace(/\s+/g, '_')}_${
         new Date().toISOString().split('T')[0]
       }.json`;
       a.click();
@@ -514,8 +531,8 @@ export default function ModalAjustesEstudio({
   };
 
   const guardarAjustes = async () => {
-    const titularLimpio = titular.trim() || 'Alejandro Fego';
-    const estudioLimpio = nombreEstudio.trim() || 'MB Arquitectura SA';
+    const titularLimpio = titular.trim();
+    const estudioLimpio = nombreEstudio.trim();
 
     const payload = {
       nombreEstudio: estudioLimpio,
@@ -532,24 +549,39 @@ export default function ModalAjustesEstudio({
       etapas,
       tipologias,
       formasPago,
-      cuitEstudio,
-      cbuEstudio,
-      aliasEstudio,
-      inicioActividades,
+      cuitEstudio: cuitEstudio.trim(),
+      cbuEstudio: cbuEstudio.trim(),
+      aliasEstudio: aliasEstudio.trim(),
+      inicioActividades: inicioActividades.trim(),
       pinFinanzas: pinFinanzas.replace(/\D/g, '').slice(0, 4),
     };
 
     try {
-      localStorage.setItem('mb_ajustes_estudio', JSON.stringify(payload));
-      localStorage.setItem('mb_estudio_nombre', estudioLimpio);
+      const claveStorage = obtenerClaveAjustes();
+      localStorage.setItem(claveStorage, JSON.stringify(payload));
+      if (estudioLimpio) localStorage.setItem('mb_estudio_nombre', estudioLimpio);
 
       const sesionRaw = localStorage.getItem('mb_sesion_usuario');
       if (sesionRaw) {
         const sesion = JSON.parse(sesionRaw);
-        const actualizado = { ...sesion, nombre: titularLimpio };
+        const actualizado = {
+          ...sesion,
+          ...(titularLimpio ? { nombre: titularLimpio } : {}),
+          ...(estudioLimpio ? { empresa_nombre: estudioLimpio } : {}),
+        };
         localStorage.setItem('mb_sesion_usuario', JSON.stringify(actualizado));
-        if (sesion.id) {
+        if (sesion.id && titularLimpio) {
           await supabase.from('equipo').update({ nombre: titularLimpio }).eq('id', sesion.id);
+        }
+        if (sesion.empresa_id && estudioLimpio) {
+          await supabase
+            .from('empresas')
+            .update({
+              nombre: estudioLimpio,
+              ...(titularLimpio ? { titular_nombre: titularLimpio } : {}),
+              ...(cuitEstudio.trim() ? { cuit: cuitEstudio.trim() } : {}),
+            })
+            .eq('id', sesion.empresa_id);
         }
       }
 
@@ -609,7 +641,8 @@ export default function ModalAjustesEstudio({
                   type="text"
                   value={nombreEstudio}
                   onChange={(e) => setNombreEstudio(e.target.value)}
-                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  placeholder="Nombre de tu empresa"
+                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                 />
               </div>
               <div>
@@ -620,7 +653,8 @@ export default function ModalAjustesEstudio({
                   type="text"
                   value={titular}
                   onChange={(e) => setTitular(e.target.value)}
-                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  placeholder="Nombre y apellido"
+                  className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                 />
               </div>
               <div>
@@ -631,13 +665,12 @@ export default function ModalAjustesEstudio({
                   type="text"
                   value={matricula}
                   onChange={(e) => setMatricula(e.target.value)}
-                  placeholder="Ej. CPAU XX.XXX"
+                  placeholder="Ej. CPAU / CAPBA XX.XXX"
                   className="w-full bg-[#1A1A1A] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                 />
               </div>
             </div>
 
-            {/* UBICACIÓN / GOOGLE MAPS DE MI EMPRESA */}
             <div>
               <label className="block text-xs font-semibold text-[#D4EE36] mb-1.5 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5" />
@@ -647,7 +680,7 @@ export default function ModalAjustesEstudio({
                 type="text"
                 value={ubicacionEmpresa}
                 onChange={(e) => setUbicacionEmpresa(e.target.value)}
-                placeholder="Ej. Av. Mitre 1540, Berazategui · https://maps.google.com/..."
+                placeholder="Dirección o enlace de Google Maps de tu sede / depósito"
                 className="w-full bg-[#1A1A1A] border border-[#D4EE36]/40 focus:border-[#D4EE36] rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500 outline-none"
               />
               <p className="text-[11px] text-gray-400 mt-1">
@@ -706,7 +739,6 @@ export default function ModalAjustesEstudio({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* DESPLEGABLE ESTILIZADO PAÍS (MISMA VISUAL IMAGEN 3) */}
               <div className={`relative ${dropAbierto === 'pais' ? 'z-[200]' : 'z-30'}`}>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">{t.pais}</label>
                 <button
@@ -738,7 +770,6 @@ export default function ModalAjustesEstudio({
                 )}
               </div>
 
-              {/* DESPLEGABLE ESTILIZADO MONEDA (MISMA VISUAL IMAGEN 3) */}
               <div className={`relative ${dropAbierto === 'moneda' ? 'z-[200]' : 'z-20'}`}>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">
                   {t.monedaAgregar}
@@ -1113,7 +1144,7 @@ export default function ModalAjustesEstudio({
 
             <div className="bg-[#1A1A1A] border border-gray-800 rounded-xl p-4 flex flex-wrap justify-between items-center gap-4">
               <div className="max-w-md text-xs text-gray-400">
-                Descargá una copia completa en formato .JSON con todos los datos de tu estudio.
+                Descargá una copia completa en formato .JSON con todos los datos de tu empresa.
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1133,7 +1164,7 @@ export default function ModalAjustesEstudio({
             </div>
           </section>
 
-          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA */}
+          {/* 6. SEGURIDAD PIN DE FINANZAS Y FACTURACIÓN ELECTRÓNICA (CAMPOS VACÍOS) */}
           {esTitularSesion && (
             <section className="space-y-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-2 border-b border-gray-800/80">
@@ -1161,14 +1192,14 @@ export default function ModalAjustesEstudio({
 
                   <div>
                     <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      CUIT del Estudio (Emisor)
+                      CUIT de la Empresa (Emisor)
                     </label>
                     <input
                       type="text"
                       value={cuitEstudio}
                       onChange={(e) => setCuitEstudio(e.target.value)}
                       placeholder="30-XXXXXXXX-X"
-                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                     />
                   </div>
 
@@ -1180,8 +1211,8 @@ export default function ModalAjustesEstudio({
                       type="text"
                       value={inicioActividades}
                       onChange={(e) => setInicioActividades(e.target.value)}
-                      placeholder="01/03/2020"
-                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                      placeholder="DD/MM/AAAA"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                     />
                   </div>
                 </div>
@@ -1189,7 +1220,7 @@ export default function ModalAjustesEstudio({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                      CBU del Estudio (Obligatorio para FCE MiPyME)
+                      CBU de la Empresa (Obligatorio para FCE MiPyME)
                     </label>
                     <input
                       type="text"
@@ -1199,7 +1230,7 @@ export default function ModalAjustesEstudio({
                         setCbuEstudio(e.target.value.replace(/\D/g, '').slice(0, 22))
                       }
                       placeholder="22 dígitos del CBU bancario"
-                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-gray-500"
                     />
                   </div>
 
@@ -1211,8 +1242,8 @@ export default function ModalAjustesEstudio({
                       type="text"
                       value={aliasEstudio}
                       onChange={(e) => setAliasEstudio(e.target.value)}
-                      placeholder="Ej. MB.ARQUITECTURA.SA"
-                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                      placeholder="Alias bancario"
+                      className="w-full bg-[#141414] border border-gray-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-gray-500"
                     />
                   </div>
                 </div>
