@@ -287,6 +287,35 @@ export default function ModuloCompulsaYComercios({
   const [solicitudes, setSolicitudes] = useState<any[]>(solicitudesIniciales);
   const [cotizaciones, setCotizaciones] = useState<any[]>(cotizacionesIniciales);
 
+  // Recarga en vivo de solicitudes, consultas anónimas y cotizaciones sin refrescar la página
+  const recargarEnVivoCompulsas = async () => {
+    const [resSol, resCot, resEmp] = await Promise.all([
+      supabase.from('solicitudes_cotizacion').select('*').order('created_at', { ascending: false }),
+      supabase.from('cotizaciones_proveedores').select('*').order('created_at', { ascending: false }),
+      supabase.from('empresas').select('*').order('created_at', { ascending: false }),
+    ]);
+    if (Array.isArray(resSol.data)) setSolicitudes(resSol.data);
+    if (Array.isArray(resCot.data)) setCotizaciones(resCot.data);
+    if (Array.isArray(resEmp.data)) setEmpresas(resEmp.data);
+  };
+
+  useEffect(() => {
+    setMontado(true);
+    sincronizarConfiguracion();
+    recargarEnVivoCompulsas();
+
+    const onUpdateLive = () => recargarEnVivoCompulsas();
+    window.addEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
+    window.addEventListener('obraclick_actualizar_compulsas', onUpdateLive);
+    const timer = setInterval(recargarEnVivoCompulsas, 5000);
+
+    return () => {
+      window.removeEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
+      window.removeEventListener('obraclick_actualizar_compulsas', onUpdateLive);
+      clearInterval(timer);
+    };
+  }, []);
+
   const [dropAbierto, setDropAbierto] = useState<
     null | 'rubro_sol' | 'obra_sol' | 'zona_sol' | 'forma_pago_cot' | 'rubro_emp'
   >(null);
@@ -332,19 +361,6 @@ export default function ModuloCompulsaYComercios({
   const [empWhatsapp, setEmpWhatsapp] = useState('');
   const [empEmail, setEmpEmail] = useState('');
   const [empresaBienvenidaModal, setEmpresaBienvenidaModal] = useState<any | null>(null);
-
-  useEffect(() => {
-    setMontado(true);
-    sincronizarConfiguracion();
-    window.addEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
-    return () => window.removeEventListener('mb_ajustes_actualizados', sincronizarConfiguracion);
-  }, []);
-
-  useEffect(() => {
-    setEmpresas(empresasIniciales);
-    setSolicitudes(solicitudesIniciales);
-    setCotizaciones(cotizacionesIniciales);
-  }, [empresasIniciales, solicitudesIniciales, cotizacionesIniciales]);
 
   useEffect(() => {
     const cerrarDrops = (e: MouseEvent) => {

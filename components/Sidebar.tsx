@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import ModalAjustesEstudio from '@/components/ModalAjustesEstudio';
-import { determinarRolB2B, UsuarioSesion } from '@/components/AuthGate';
+import { determinarRolB2B, UsuarioSesion, useAuth } from '@/components/AuthGate';
 import {
   LayoutDashboard,
   Users,
@@ -45,8 +45,10 @@ const MENU_ITEMS_COMERCIO = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { cerrarSesion: cerrarSesionAuthGate } = useAuth();
   const [modalAjustesAbierto, setModalAjustesAbierto] = useState(false);
   const [drawerMovilAbierto, setDrawerMovilAbierto] = useState(false);
+  const [saliendo, setSaliendo] = useState(false);
   const [estudioNombre, setEstudioNombre] = useState('ObraClick');
   const [logoEstudio, setLogoEstudio] = useState('');
   const [usuario, setUsuario] = useState<UsuarioSesion>({
@@ -65,7 +67,10 @@ export default function Sidebar() {
       const saved = localStorage.getItem('mb_sesion_usuario');
       const parsedUser: UsuarioSesion | null = saved ? JSON.parse(saved) : null;
 
-      const ajustesRaw = localStorage.getItem('mb_ajustes_estudio');
+      const claveAjustes = parsedUser?.empresa_id
+        ? `mb_ajustes_estudio_${parsedUser.empresa_id}`
+        : 'mb_ajustes_estudio';
+      const ajustesRaw = localStorage.getItem(claveAjustes);
       const ajustes = ajustesRaw ? JSON.parse(ajustesRaw) : null;
 
       if (parsedUser?.empresa_nombre) {
@@ -135,7 +140,6 @@ export default function Sidebar() {
         : MENU_ITEMS_COMERCIO.filter((i) => i.href !== '/equipo');
     }
 
-    // Para constructoras clientes: se oculta /proveedores para evitar contacto directo fuera de la app
     let base = esSuperAdmin
       ? MENU_ITEMS_COMPLETO
       : MENU_ITEMS_COMPLETO.filter((i) => i.href !== '/proveedores');
@@ -147,11 +151,25 @@ export default function Sidebar() {
     return base;
   }, [rolActual, esSuperAdmin, esTitular]);
 
-  const cerrarSesion = () => {
-    localStorage.removeItem('mb_sesion_usuario');
-    document.cookie = 'obraclick_sesion=; path=/; max-age=0; SameSite=Lax';
-    supabase.auth.signOut().catch(() => {});
-    window.location.reload();
+  // Cierre de sesión definitivo (espera Supabase OAuth signOut, limpia cookies y storage)
+  const manejarSalir = async () => {
+    if (saliendo) return;
+    setSaliendo(true);
+    try {
+      localStorage.removeItem('mb_sesion_usuario');
+      // Limpiar posibles tokens de Supabase Auth en localStorage
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith('sb-') && k.endsWith('-auth-token')) {
+          localStorage.removeItem(k);
+        }
+      });
+      document.cookie = 'obraclick_sesion=; path=/; max-age=0; SameSite=Lax';
+      await supabase.auth.signOut({ scope: 'global' });
+    } catch {
+      // Continúa igual
+    }
+    cerrarSesionAuthGate();
+    window.location.href = '/';
   };
 
   if (pathname === '/login') return null;
@@ -297,10 +315,11 @@ export default function Sidebar() {
 
           <button
             type="button"
-            onClick={cerrarSesion}
-            className="text-[11px] font-bold text-gray-400 hover:text-white cursor-pointer flex-shrink-0"
+            disabled={saliendo}
+            onClick={manejarSalir}
+            className="text-[11px] font-bold text-gray-300 hover:text-[#D4EE36] px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer flex-shrink-0"
           >
-            Salir
+            {saliendo ? '...' : 'Salir'}
           </button>
         </div>
       </div>
