@@ -65,6 +65,30 @@ export default function DashboardClient({
   const [clientes, setClientes] = useState<any[]>(clientesServer);
   const [equipo, setEquipo] = useState<any[]>(equipoServer);
 
+  useEffect(() => {
+    setProyectos(proyectosServer);
+  }, [proyectosServer]);
+
+  useEffect(() => {
+    setTareas(tareasServer);
+  }, [tareasServer]);
+
+  useEffect(() => {
+    setMovimientos(movimientosServer);
+  }, [movimientosServer]);
+
+  useEffect(() => {
+    setVisitas(visitasServer);
+  }, [visitasServer]);
+
+  useEffect(() => {
+    setClientes(clientesServer);
+  }, [clientesServer]);
+
+  useEffect(() => {
+    setEquipo(equipoServer);
+  }, [equipoServer]);
+
   const [mostrarBanner, setMostrarBanner] = useState(true);
   const [nombreEstudio, setNombreEstudio] = useState('ObraClick');
   const [titularEstudio, setTitularEstudio] = useState('Titular');
@@ -170,7 +194,6 @@ export default function DashboardClient({
 
   useEffect(() => {
     cargarAjustesLocales();
-    recargarDatosAisladosEmpresa();
     window.addEventListener('mb_ajustes_actualizados', cargarAjustesLocales);
     return () => {
       window.removeEventListener('mb_ajustes_actualizados', cargarAjustesLocales);
@@ -198,12 +221,15 @@ export default function DashboardClient({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async () => {
+      const nuevaPortada = String(reader.result || '');
       await supabase
         .from('proyectos')
-        .update({ portada_url: String(reader.result || '') })
+        .update({ portada_url: nuevaPortada })
         .eq('id', proyectoId);
+      setProyectos((prev) =>
+        prev.map((p) => (p.id === proyectoId ? { ...p, portada_url: nuevaPortada } : p))
+      );
       mostrarToast('Portada del proyecto actualizada');
-      recargarDatosAisladosEmpresa();
     };
     reader.readAsDataURL(file);
   };
@@ -218,9 +244,9 @@ export default function DashboardClient({
   const toggleCompletarTarea = async (t: any) => {
     const est = String(t.estado || '').toLowerCase();
     const nuevo = est === 'finalizado' || est === 'completada' ? 'Por Realizar' : 'Finalizado';
+    setTareas((prev) => prev.map((item) => (item.id === t.id ? { ...item, estado: nuevo } : item)));
     await supabase.from('tareas').update({ estado: nuevo }).eq('id', t.id);
     mostrarToast(`Tarea marcada como ${nuevo}`);
-    recargarDatosAisladosEmpresa();
   };
 
   const convertirNotaEnTarea = async () => {
@@ -231,20 +257,25 @@ export default function DashboardClient({
       return;
     }
     const primeraLinea = texto.split('\n')[0].replace(/^[•\-*]\s*/, '').slice(0, 120);
-    const { error } = await supabase.from('tareas').insert([
-      {
-        titulo: primeraLinea,
-        descripcion: texto,
-        estado: 'Por Realizar',
-        prioridad: 'Media',
-        rubro: 'Proyecto y Diseño',
-        responsable: equipo[0]?.nombre || titularEstudio,
-      },
-    ]);
+    const { data, error } = await supabase
+      .from('tareas')
+      .insert([
+        {
+          titulo: primeraLinea,
+          descripcion: texto,
+          estado: 'Por Realizar',
+          prioridad: 'Media',
+          rubro: 'Proyecto y Diseño',
+          responsable: equipo[0]?.nombre || titularEstudio,
+        },
+      ])
+      .select()
+      .single();
+
     if (!error) {
       actualizarNota('');
+      if (data) setTareas((prev) => [data, ...prev]);
       mostrarToast('Nota convertida en tarea');
-      recargarDatosAisladosEmpresa();
     } else {
       alert('Error al convertir nota: ' + error.message);
     }

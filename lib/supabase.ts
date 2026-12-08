@@ -18,22 +18,31 @@ const TABLAS_AISLADAS_POR_EMPRESA = new Set([
   'papelera',
 ]);
 
+// Caché en memoria ultrarrápida para lecturas GET (TTL 15 segundos)
+const cacheGetMemoria = new Map<string, { expira: number; status: number; statusText: string; body: string }>();
+const TTL_CACHE_MS = 15000;
+
+function invalidarCacheTabla(tabla: string) {
+  if (!tabla) return;
+  for (const key of cacheGetMemoria.keys()) {
+    if (key.includes(`/rest/v1/${tabla}`)) {
+      cacheGetMemoria.delete(key);
+    }
+  }
+}
+
 async function obtenerSesionActivaUniversal(): Promise<{
   empresa_id?: string | null;
   rol_b2b?: string;
 } | null> {
-  // 1. Entorno Navegador (Client Components)
   if (typeof window !== 'undefined') {
     try {
       const raw = localStorage.getItem('mb_sesion_usuario');
       if (raw) return JSON.parse(raw);
-    } catch {
-      // Silencioso
-    }
+    } catch {}
     return null;
   }
 
-  // 2. Entorno Servidor Next.js (Server Components: app/*/page.tsx)
   try {
     const { cookies } = await import('next/headers');
     const cookieStore = await cookies();
@@ -41,9 +50,7 @@ async function obtenerSesionActivaUniversal(): Promise<{
     if (rawCookie) {
       return JSON.parse(decodeURIComponent(rawCookie));
     }
-  } catch {
-    // Silencioso fuera de contexto de request
-  }
+  } catch {}
 
   return null;
 }
@@ -65,21 +72,20 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         const urlObj = new URL(urlStr);
         const matchTabla = urlObj.pathname.match(/\/rest\/v1\/([a-zA-Z0-9_]+)$/);
         const tabla = matchTabla?.[1] || '';
+        const metodo = String(options?.method || 'GET').toUpperCase();
 
+        // 1. Aislamiento Multi-Tenant por empresa_id
         if (TABLAS_AISLADAS_POR_EMPRESA.has(tabla)) {
           const sesion = await obtenerSesionActivaUniversal();
           const empresaId = sesion?.empresa_id;
-          const metodo = String(options?.method || 'GET').toUpperCase();
 
           if (empresaId) {
-            // Filtrar lecturas, actualizaciones y borrados exclusivamente por la empresa activa
             if (metodo === 'GET' || metodo === 'HEAD' || metodo === 'PATCH' || metodo === 'DELETE') {
               if (!urlObj.searchParams.has('empresa_id')) {
                 urlObj.searchParams.set('empresa_id', `eq.${empresaId}`);
               }
             }
 
-            // Inyectar empresa_id automáticamente en cada INSERT
             if (metodo === 'POST' && typeof options?.body === 'string') {
               const parsed = JSON.parse(options.body);
               const conEmpresa = Array.isArray(parsed)
@@ -91,25 +97,49 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
               };
             }
           } else if (sesion && sesion.rol_b2b !== 'super_admin') {
-            // Cuenta nueva sin empresa_id asignado aún: devolver vacío (0 registros)
             if (metodo === 'GET' || metodo === 'HEAD') {
               urlObj.searchParams.set('empresa_id', 'eq.00000000-0000-0000-0000-000000000000');
             }
           }
-
-          return fetch(urlObj.toString(), {
-            ...options,
-            cache: 'no-store',
-          });
         }
-      } catch {
-        // Continúa con fetch estándar
-      }
 
-      return fetch(input, {
-        ...options,
-        cache: 'no-store',
-      });
+        const urlFinal = urlObj.toString();
+
+        // 2. Si es escritura (POST/PATCH/DELETE), invalidar caché de esa tabla al instante
+        if (metodo !== 'GET' && metodo !== 'HEAD') {
+          invalidarCacheTabla(tabla);
+          return fetch(urlFinal, { ...options, cache: 'no-store' });
+        }
+
+        // 3. En navegador, servir lecturas GET desde memoria si tienen menos de 15s
+        if (typeof window !== 'undefined' && metodo === 'GET' && tabla) {
+          const ahora = Date.now();
+          const hit = cacheGetMemoria.get(urlFinal);
+          if (hit && hit.expira > ahora) {
+            return new Response(hit.body, {
+              status: hit.status,
+              statusText: hit.statusText,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+
+          const resp = await fetch(urlFinal, { ...options, cache: 'no-store' });
+          if (resp.ok) {
+            const texto = await resp.clone().text();
+            cacheGetMemoria.set(urlFinal, {
+              expira: ahora + TTL_CACHE_MS,
+              status: resp.status,
+              statusText: resp.statusText,
+              body: texto,
+            });
+          }
+          return resp;
+        }
+
+        return fetch(urlFinal, { ...options, cache: 'no-store' });
+      } catch {
+        return fetch(input, { ...options, cache: 'no-store' });
+      }
     },
   },
 });
