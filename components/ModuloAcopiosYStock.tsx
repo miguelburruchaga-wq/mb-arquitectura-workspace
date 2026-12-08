@@ -202,6 +202,10 @@ export function SeccionControlAcopios({
     },
   ]);
 
+  // Modal Confirmar Eliminación de Acopio (diseño nativo de la app)
+  const [acopioAEliminar, setAcopioAEliminar] = useState<any | null>(null);
+  const [eliminandoAcopio, setEliminandoAcopio] = useState(false);
+
   // Modal Registrar Retiro / Remito
   const [acopioRetiro, setAcopioRetiro] = useState<any | null>(null);
   const [fechaRemito, setFechaRemito] = useState(new Date().toISOString().split('T')[0]);
@@ -350,7 +354,7 @@ export function SeccionControlAcopios({
       ? ` para la obra *${ac.proyecto_codigo}${ac.proyecto_nombre ? ` (${ac.proyecto_nombre})` : ''}*`
       : '';
 
-    const mensaje = `Hola *${ac.proveedor}*, te escribimos de *MB Arquitectura SA*. Necesitamos coordinar la entrega del acopio correspondiente a la ${nroFacturaTexto}${obraTexto}. Por favor confirmarnos disponibilidad y horario de envío. ¡Muchas gracias!`;
+    const mensaje = `Hola *${ac.proveedor}*, te escribimos de *ObraClick*. Necesitamos coordinar la entrega del acopio correspondiente a la ${nroFacturaTexto}${obraTexto}. Por favor confirmarnos disponibilidad y horario de envío. ¡Muchas gracias!`;
 
     const urlWa = telefonoLimpio
       ? `https://wa.me/${telefonoLimpio}?text=${encodeURIComponent(mensaje)}`
@@ -428,7 +432,7 @@ export function SeccionControlAcopios({
     if (guardando) return;
     const validos = itemsNuevo.filter((i) => i.descripcion.trim() && i.cantidad_comprada > 0);
     if (!proveedor.trim() || validos.length === 0) {
-      alert('Completá el proveedor y al menos un material acopiado con cantidad mayor a 0.');
+      onNotificar('Completá el proveedor y al menos un material acopiado con cantidad mayor a 0.');
       return;
     }
 
@@ -461,7 +465,7 @@ export function SeccionControlAcopios({
         .single();
 
       if (error) {
-        alert('Error al guardar acopio: ' + error.message);
+        onNotificar('Error al guardar acopio: ' + error.message);
         return;
       }
 
@@ -527,13 +531,11 @@ export function SeccionControlAcopios({
     setInfoOcrRemito(null);
 
     try {
-      // 1. Comprimir al mínimo peso posible
       if (file.type.startsWith('image/')) {
         const comprimida = await comprimirFotoRemitoUltraliviana(file);
         if (comprimida) setFotoRemitoDataUrl(comprimida);
       }
 
-      // 2. Extraer N° de remito, fecha e ítems automáticamente
       const [datosCabecera, datosItems] = await Promise.all([
         extraerDatosFacturaPdf(file),
         extraerItemsPresupuestoPdf(file),
@@ -553,7 +555,6 @@ export function SeccionControlAcopios({
         );
       }
 
-      // Intentar vincular cantidades detectadas del remito con los materiales del acopio
       if (Array.isArray(datosItems.items) && datosItems.items.length > 0) {
         const nuevasCants = { ...cantidadesARetirar };
         let coincidencias = 0;
@@ -605,7 +606,6 @@ export function SeccionControlAcopios({
     const detalleRetiro: RemitoAcopio['detalle_retiro'] = [];
     const itemsActualizados: ItemAcopio[] = (acopioRetiro.items || []).map((it: ItemAcopio) => {
       const disponible = Math.max(0, Number(it.cantidad_comprada) - Number(it.cantidad_retirada));
-      // Si eligió "Entrega Total" y no tipeó cantidades a mano, completa el 100% restante
       const cantInput =
         estadoEntregaModal === 'Entrega Total' && Number(cantidadesARetirar[it.id] || 0) === 0
           ? disponible
@@ -633,7 +633,7 @@ export function SeccionControlAcopios({
       estadoEntregaModal !== 'Depósito Proveedor' &&
       estadoEntregaModal !== 'Depósito propio'
     ) {
-      alert('Ingresá al menos una cantidad recibida en este remito.');
+      onNotificar('Ingresá al menos una cantidad recibida en este remito.');
       return;
     }
 
@@ -672,7 +672,7 @@ export function SeccionControlAcopios({
         .eq('id', acopioRetiro.id);
 
       if (error) {
-        alert('Error al registrar remito: ' + error.message);
+        onNotificar('Error al registrar remito: ' + error.message);
         return;
       }
 
@@ -696,13 +696,20 @@ export function SeccionControlAcopios({
     }
   };
 
-  const eliminarAcopio = async (ac: any) => {
-    if (!confirm('¿Eliminar este registro de acopio?')) return;
-    if (!ac.esVirtualDeCompra) {
-      await supabase.from('acopios_obras').delete().eq('id', ac.id);
-      setAcopios((prev) => prev.filter((a) => a.id !== ac.id));
+  // Eliminación confirmada desde el modal con estética ObraClick
+  const confirmarEliminarAcopio = async () => {
+    if (!acopioAEliminar || eliminandoAcopio) return;
+    setEliminandoAcopio(true);
+    try {
+      if (!acopioAEliminar.esVirtualDeCompra) {
+        await supabase.from('acopios_obras').delete().eq('id', acopioAEliminar.id);
+        setAcopios((prev) => prev.filter((a) => a.id !== acopioAEliminar.id));
+      }
+      setAcopioAEliminar(null);
+      onNotificar('Registro de acopio eliminado');
+    } finally {
+      setEliminandoAcopio(false);
     }
-    onNotificar('Acopio eliminado');
   };
 
   return (
@@ -900,7 +907,7 @@ export function SeccionControlAcopios({
 
                     <button
                       type="button"
-                      onClick={() => eliminarAcopio(ac)}
+                      onClick={() => setAcopioAEliminar(ac)}
                       className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
                       title="Eliminar acopio"
                     >
@@ -1045,6 +1052,57 @@ export function SeccionControlAcopios({
           })}
         </div>
       )}
+
+      {/* MODAL CONFIRMAR ELIMINACIÓN DE ACOPIO (DISEÑO OBRACLICK) */}
+      {acopioAEliminar &&
+        montado &&
+        createPortal(
+          <div
+            onClick={() => !eliminandoAcopio && setAcopioAEliminar(null)}
+            className="fixed inset-0 bg-black/80 flex items-center justify-center z-[10050] p-4 backdrop-blur-sm"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-[#181818] border border-white/10 rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center flex-shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">
+                    Eliminar registro de acopio
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                    ¿Querés eliminar el acopio de{' '}
+                    <strong className="text-white">{acopioAEliminar.proveedor}</strong>? Esta acción
+                    quitará el seguimiento de saldos y remitos asociados.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  disabled={eliminandoAcopio}
+                  onClick={() => setAcopioAEliminar(null)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={eliminandoAcopio}
+                  onClick={confirmarEliminarAcopio}
+                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+                >
+                  {eliminandoAcopio ? 'Eliminando...' : 'Eliminar Acopio'}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* MODAL NUEVO ACOPIO */}
       {modalNuevo &&
@@ -1290,7 +1348,6 @@ export function SeccionControlAcopios({
               </div>
 
               <form onSubmit={registrarRetiroRemito} className="p-6 overflow-y-auto space-y-4 text-xs">
-                {/* CARGA DE FOTO DEL REMITO CON LECTURA AUTOMÁTICA Y COMPRESIÓN MÁXIMA */}
                 <div className="bg-[#1E1E1E] border border-gray-800 rounded-2xl p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-extrabold text-white flex items-center gap-1.5">
@@ -1341,7 +1398,6 @@ export function SeccionControlAcopios({
                   )}
                 </div>
 
-                {/* DATOS DEL REMITO + DESPLEGABLE DE ESTADO */}
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block font-bold text-gray-300 mb-1">N° de Remito *</label>
@@ -1392,7 +1448,6 @@ export function SeccionControlAcopios({
                   </div>
                 </div>
 
-                {/* TABLA DE CANTIDADES RECIBIDAS */}
                 <div className="border border-gray-800 rounded-xl overflow-hidden">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -1444,7 +1499,6 @@ export function SeccionControlAcopios({
                   </table>
                 </div>
 
-                {/* COMENTARIO DE MATERIALES FALTANTES / OBSERVACIONES */}
                 <div>
                   <label className="block font-bold text-gray-200 mb-1">
                     Comentarios / Materiales faltantes en caso de entrega parcial:
@@ -1589,7 +1643,7 @@ export function SeccionConsultaRapidaStock({
         .single();
 
       if (error) {
-        alert('Error al publicar consulta: ' + error.message);
+        onNotificar('Error al publicar consulta: ' + error.message);
         return;
       }
 
@@ -1629,7 +1683,7 @@ export function SeccionConsultaRapidaStock({
         .eq('id', consulta.id);
 
       if (error) {
-        alert('Error al guardar respuesta: ' + error.message);
+        onNotificar('Error al guardar respuesta: ' + error.message);
         return;
       }
 
