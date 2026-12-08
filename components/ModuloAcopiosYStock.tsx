@@ -7,7 +7,6 @@ import { extraerDatosFacturaPdf, extraerItemsPresupuestoPdf } from '@/lib/leerFa
 import {
   PackageCheck,
   Plus,
-  Trash2,
   Truck,
   FileCheck2,
   X,
@@ -121,7 +120,6 @@ function estiloBadgeEstadoAcopio(est: EstadoAcopio): string {
   }
 }
 
-// Comprime la foto del remito al mínimo peso posible (~25-45 KB) manteniendo legibilidad
 function comprimirFotoRemitoUltraliviana(file: File): Promise<string> {
   return new Promise((resolve) => {
     if (!file.type.startsWith('image/')) {
@@ -163,6 +161,7 @@ export function SeccionControlAcopios({
   proyectos = [],
   proveedores = [],
   onNotificar,
+  onCompraActualizada,
 }: {
   acopiosIniciales: any[];
   comprasAcopio?: any[];
@@ -170,6 +169,7 @@ export function SeccionControlAcopios({
   proyectos: any[];
   proveedores: any[];
   onNotificar: (msg: string) => void;
+  onCompraActualizada?: () => void;
 }) {
   const [acopios, setAcopios] = useState<any[]>(acopiosIniciales);
   const [montado, setMontado] = useState(false);
@@ -202,11 +202,7 @@ export function SeccionControlAcopios({
     },
   ]);
 
-  // Modal Confirmar Eliminación de Acopio (diseño nativo de la app)
-  const [acopioAEliminar, setAcopioAEliminar] = useState<any | null>(null);
-  const [eliminandoAcopio, setEliminandoAcopio] = useState(false);
-
-  // Modal Registrar Retiro / Remito
+  // Modal Registrar Retiro / Remito (donde vive el selector de Estado)
   const [acopioRetiro, setAcopioRetiro] = useState<any | null>(null);
   const [fechaRemito, setFechaRemito] = useState(new Date().toISOString().split('T')[0]);
   const [nroRemito, setNroRemito] = useState('');
@@ -294,9 +290,17 @@ export function SeccionControlAcopios({
     return Array.from(setProv).sort((a, b) => a.localeCompare(b));
   }, [todosLosAcopios]);
 
+  // Al marcar "Entrega Total", desaparece de la vista activa de Acopio (salvo que se filtre explícitamente por Entrega Total)
   const acopiosFiltrados = useMemo(() => {
     return todosLosAcopios.filter((a) => {
       const estNorm = normalizarEstadoAcopio(a.estado);
+
+      if (filtroEstadoAcopio === 'Todos') {
+        if (estNorm === 'Entrega Total') return false;
+      } else if (estNorm !== filtroEstadoAcopio) {
+        return false;
+      }
+
       if (
         filtroProveedorAcopio !== 'Todos' &&
         String(a.proveedor || '').trim() !== filtroProveedorAcopio
@@ -309,9 +313,7 @@ export function SeccionControlAcopios({
       ) {
         return false;
       }
-      if (filtroEstadoAcopio !== 'Todos' && estNorm !== filtroEstadoAcopio) {
-        return false;
-      }
+
       const q = busquedaAcopio.trim().toLowerCase();
       if (q) {
         const itemsTxt = (a.items || []).map((i: any) => i.descripcion || '').join(' ');
@@ -330,7 +332,6 @@ export function SeccionControlAcopios({
     busquedaAcopio,
   ]);
 
-  // Mensaje limpio de WhatsApp sin el detalle de materiales pendientes
   const solicitarAcopioPorWhatsapp = (ac: any) => {
     const provObj = proveedores.find(
       (p) =>
@@ -368,40 +369,42 @@ export function SeccionControlAcopios({
     );
   };
 
-  const cambiarEstadoAcopioDirecto = async (ac: any, nuevoEstado: EstadoAcopio) => {
-    if (ac.esVirtualDeCompra) {
-      const { data, error } = await supabase
-        .from('acopios_obras')
-        .insert([
-          {
-            proyecto_codigo: ac.proyecto_codigo,
-            proyecto_nombre: ac.proyecto_nombre,
-            proveedor: ac.proveedor,
-            nro_orden_compra: ac.nro_orden_compra,
-            fecha_compra: ac.fecha_compra,
-            moneda: ac.moneda,
-            monto_total: ac.monto_total,
-            estado: nuevoEstado,
-            items: ac.items,
-            remitos: [],
-            notas: ac.notas,
-          },
-        ])
-        .select()
-        .single();
+  // Sincroniza el estado en el Listado de Compras cuando el acopio pasa a "Entrega Total"
+  const sincronizarCompraComoEntregada = async (ac: any) => {
+    const provNorm = String(ac.proveedor || '').trim().toLowerCase();
+    const nroNorm = String(ac.nro_orden_compra || '').trim();
 
-      if (!error && data) {
-        setAcopios((prev) => [data, ...prev]);
-        onNotificar(`Estado actualizado a ${nuevoEstado}`);
+    const compraMatch = comprasAcopio.find((c) => {
+      if (ac.compra_origen?.id && String(c.id) === String(ac.compra_origen.id)) return true;
+      const cProv = String(c.proveedor || '').trim().toLowerCase();
+      const cNro = String(c.nro_orden || '').trim();
+      if (nroNorm && cNro && nroNorm === cNro && provNorm === cProv) return true;
+      if (
+        !nroNorm &&
+        provNorm === cProv &&
+        String(c.proyecto_codigo || '') === String(ac.proyecto_codigo || '') &&
+        Math.abs(Number(c.importe || 0) - Number(ac.monto_total || 0)) < 1
+      ) {
+        return true;
       }
-      return;
+      return false;
+    });
+
+    if (compraMatch?.id) {
+      await supabase
+        .from('compras')
+        .update({ estado: 'Entregado' })
+        .eq('id', compraMatch.id);
+    } else if (nroNorm && ac.proveedor) {
+      await supabase
+        .from('compras')
+        .update({ estado: 'Entregado' })
+        .eq('nro_orden', nroNorm)
+        .ilike('proveedor', ac.proveedor);
     }
 
-    setAcopios((prev) =>
-      prev.map((item) => (item.id === ac.id ? { ...item, estado: nuevoEstado } : item))
-    );
-    await supabase.from('acopios_obras').update({ estado: nuevoEstado }).eq('id', ac.id);
-    onNotificar(`Estado actualizado a ${nuevoEstado}`);
+    if (onCompraActualizada) onCompraActualizada();
+    window.dispatchEvent(new Event('obraclick_compra_actualizada'));
   };
 
   const importarDesdeOc = (ocId: string) => {
@@ -502,7 +505,7 @@ export function SeccionControlAcopios({
 
       if (!error && data) {
         setAcopios((prev) => [data, ...prev]);
-        targetAc = data;
+        targetAc = { ...data, compra_origen: ac.compra_origen };
       }
     }
 
@@ -510,7 +513,7 @@ export function SeccionControlAcopios({
     setFechaRemito(new Date().toISOString().split('T')[0]);
     setNroRemito('');
     setRecibeEnObra('');
-    setEstadoEntregaModal('Entrega Parcial');
+    setEstadoEntregaModal(normalizarEstadoAcopio(targetAc.estado));
     setLinkRemito('');
     setFotoRemitoDataUrl('');
     setInfoOcrRemito(null);
@@ -523,7 +526,6 @@ export function SeccionControlAcopios({
     setCantidadesARetirar(inicial);
   };
 
-  // Carga foto de remito en calidad mínima + lectura automática OCR de N° remito, fecha y cantidades
   const procesarFotoRemitoAuto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !acopioRetiro) return;
@@ -651,7 +653,11 @@ export function SeccionControlAcopios({
         observaciones: obsRemito.trim() || undefined,
       };
 
-      const remitosActualizados = [nuevoRemito, ...(acopioRetiro.remitos || [])];
+      const remitosActualizados =
+        detalleRetiro.length > 0 || nroRemito.trim() !== ''
+          ? [nuevoRemito, ...(acopioRetiro.remitos || [])]
+          : acopioRetiro.remitos || [];
+
       const todoRetirado = itemsActualizados.every(
         (it) => Number(it.cantidad_retirada) >= Number(it.cantidad_comprada)
       );
@@ -689,26 +695,18 @@ export function SeccionControlAcopios({
             : a
         )
       );
+
+      // Si pasó a Entrega Total, quitar de Acopio activo y marcar "Entregado" en Listado de Compras
+      if (estadoFinal === 'Entrega Total') {
+        await sincronizarCompraComoEntregada(acopioRetiro);
+        onNotificar('¡Entrega Total registrada! El acopio pasó a "Entregado" en Listado de Compras.');
+      } else {
+        onNotificar(`Remito ${nuevoRemito.nro_remito} registrado (${estadoFinal})`);
+      }
+
       setAcopioRetiro(null);
-      onNotificar(`Remito ${nuevoRemito.nro_remito} registrado (${estadoFinal})`);
     } finally {
       setGuardando(false);
-    }
-  };
-
-  // Eliminación confirmada desde el modal con estética ObraClick
-  const confirmarEliminarAcopio = async () => {
-    if (!acopioAEliminar || eliminandoAcopio) return;
-    setEliminandoAcopio(true);
-    try {
-      if (!acopioAEliminar.esVirtualDeCompra) {
-        await supabase.from('acopios_obras').delete().eq('id', acopioAEliminar.id);
-        setAcopios((prev) => prev.filter((a) => a.id !== acopioAEliminar.id));
-      }
-      setAcopioAEliminar(null);
-      onNotificar('Registro de acopio eliminado');
-    } finally {
-      setEliminandoAcopio(false);
     }
   };
 
@@ -799,7 +797,7 @@ export function SeccionControlAcopios({
           onChange={(e) => setFiltroEstadoAcopio(e.target.value)}
           className="bg-[#181818] border border-white/10 rounded-xl px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
         >
-          <option value="Todos">Estado: Todos</option>
+          <option value="Todos">Estado: Pendientes de Entrega</option>
           {ESTADOS_ACOPIO.map((est) => (
             <option key={est} value={est}>
               {est}
@@ -812,7 +810,7 @@ export function SeccionControlAcopios({
       {acopiosFiltrados.length === 0 ? (
         <div className="bg-[#242424] border border-white/10 rounded-2xl p-10 text-center space-y-2">
           <PackageCheck className="w-8 h-8 text-gray-500 mx-auto" />
-          <div className="text-sm font-bold text-white">No hay acopios para mostrar con este filtro</div>
+          <div className="text-sm font-bold text-white">No hay acopios pendientes para mostrar</div>
           <p className="text-xs text-gray-400 max-w-md mx-auto">
             Marcá cualquier compra con estado &ldquo;Acopio&rdquo; en el Listado de Compras o cargá un acopio manual para verlo aquí.
           </p>
@@ -848,22 +846,14 @@ export function SeccionControlAcopios({
                         </span>
                       )}
 
-                      {/* DESPLEGABLE DIRECTO DE ESTADO DEL ACOPIO */}
-                      <select
-                        value={estadoActual}
-                        onChange={(e) =>
-                          cambiarEstadoAcopioDirecto(ac, e.target.value as EstadoAcopio)
-                        }
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border cursor-pointer outline-none ${estiloBadgeEstadoAcopio(
+                      {/* ETIQUETA INFORMATIVA DEL ESTADO ACTUAL (SE MODIFICA EN REGISTRAR ENTREGA / REMITO) */}
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${estiloBadgeEstadoAcopio(
                           estadoActual
                         )}`}
                       >
-                        {ESTADOS_ACOPIO.map((est) => (
-                          <option key={est} value={est} className="bg-[#181818] text-white">
-                            {est}
-                          </option>
-                        ))}
-                      </select>
+                        {estadoActual}
+                      </span>
 
                       <span className="text-[11px] text-gray-400 font-semibold">
                         ({pctGlobal}% entregado)
@@ -885,7 +875,6 @@ export function SeccionControlAcopios({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* BOTÓN DIRECTO SOLICITAR ACOPIO POR WHATSAPP */}
                     <button
                       type="button"
                       onClick={() => solicitarAcopioPorWhatsapp(ac)}
@@ -904,15 +893,6 @@ export function SeccionControlAcopios({
                         <Truck className="w-3.5 h-3.5" /> Registrar Entrega / Remito
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => setAcopioAEliminar(ac)}
-                      className="p-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
-                      title="Eliminar acopio"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
                   </div>
                 </div>
 
@@ -1053,57 +1033,6 @@ export function SeccionControlAcopios({
         </div>
       )}
 
-      {/* MODAL CONFIRMAR ELIMINACIÓN DE ACOPIO (DISEÑO OBRACLICK) */}
-      {acopioAEliminar &&
-        montado &&
-        createPortal(
-          <div
-            onClick={() => !eliminandoAcopio && setAcopioAEliminar(null)}
-            className="fixed inset-0 bg-black/80 flex items-center justify-center z-[10050] p-4 backdrop-blur-sm"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="bg-[#181818] border border-white/10 rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4"
-            >
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center flex-shrink-0">
-                  <Trash2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-white">
-                    Eliminar registro de acopio
-                  </h3>
-                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                    ¿Querés eliminar el acopio de{' '}
-                    <strong className="text-white">{acopioAEliminar.proveedor}</strong>? Esta acción
-                    quitará el seguimiento de saldos y remitos asociados.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
-                <button
-                  type="button"
-                  disabled={eliminandoAcopio}
-                  onClick={() => setAcopioAEliminar(null)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={eliminandoAcopio}
-                  onClick={confirmarEliminarAcopio}
-                  className="px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
-                >
-                  {eliminandoAcopio ? 'Eliminando...' : 'Eliminar Acopio'}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
-
       {/* MODAL NUEVO ACOPIO */}
       {modalNuevo &&
         montado &&
@@ -1204,7 +1133,7 @@ export function SeccionControlAcopios({
                       onChange={(e) => setEstadoNuevoAcopio(e.target.value as EstadoAcopio)}
                       className="w-full bg-[#141414] border border-gray-700 rounded-xl px-3 py-2 text-white font-bold"
                     >
-                      {ESTADOS_ACOPIO.map((est) => (
+                      {ESTADOS_ACOPIO.filter((e) => e !== 'Entrega Total').map((est) => (
                         <option key={est} value={est}>
                           {est}
                         </option>
@@ -1323,7 +1252,7 @@ export function SeccionControlAcopios({
           document.body
         )}
 
-      {/* MODAL REGISTRAR ENTREGA / REMITO CON FOTO ULTRACOMPACTA + OCR + ESTADO + FALTANTES */}
+      {/* MODAL REGISTRAR ENTREGA / REMITO CON DESPLEGABLE DE ESTADO */}
       {acopioRetiro &&
         montado &&
         createPortal(
@@ -1335,7 +1264,7 @@ export function SeccionControlAcopios({
                     Registrar Entrega / Remito · {acopioRetiro.proveedor}
                   </h3>
                   <p className="text-xs text-gray-400">
-                    Sacá o cargá la foto del remito para autocompletar los datos (calidad ultraliviana) y registrá el estado
+                    Seleccioná el estado de entrega (al elegir &ldquo;Entrega Total&rdquo; pasa a Entregado en Compras)
                   </p>
                 </div>
                 <button
@@ -1398,12 +1327,12 @@ export function SeccionControlAcopios({
                   )}
                 </div>
 
+                {/* DATOS DEL REMITO + DESPLEGABLE DE ESTADO */}
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="block font-bold text-gray-300 mb-1">N° de Remito *</label>
+                    <label className="block font-bold text-gray-300 mb-1">N° de Remito</label>
                     <input
                       type="text"
-                      required
                       value={nroRemito}
                       onChange={(e) => setNroRemito(e.target.value)}
                       placeholder="Ej. 0004-00012458"
@@ -1422,7 +1351,7 @@ export function SeccionControlAcopios({
                   </div>
 
                   <div>
-                    <label className="block font-bold text-gray-300 mb-1">Estado *</label>
+                    <label className="block font-bold text-[#EAB308] mb-1">Estado del Acopio *</label>
                     <select
                       value={estadoEntregaModal}
                       onChange={(e) => setEstadoEntregaModal(e.target.value as EstadoAcopio)}
@@ -1447,6 +1376,15 @@ export function SeccionControlAcopios({
                     />
                   </div>
                 </div>
+
+                {estadoEntregaModal === 'Entrega Total' && (
+                  <div className="bg-emerald-950/50 border border-emerald-600/50 rounded-xl px-3.5 py-2.5 text-xs text-emerald-300 font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-400" />
+                    <span>
+                      Al confirmar, este acopio se dará por completado, saldrá de la lista de acopios pendientes y cambiará automáticamente a <strong>Entregado</strong> en el Listado de Compras.
+                    </span>
+                  </div>
+                )}
 
                 <div className="border border-gray-800 rounded-xl overflow-hidden">
                   <table className="w-full text-left border-collapse">

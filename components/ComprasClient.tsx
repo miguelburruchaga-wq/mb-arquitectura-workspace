@@ -25,7 +25,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronLeft,
   X,
   Loader2,
   SlidersHorizontal,
@@ -145,7 +144,7 @@ export default function ComprasClient({
   const [filtrosMovilAbiertos, setFiltrosMovilAbiertos] = useState(false);
   const [vistaRestringida, setVistaRestringida] = useState(false);
   const [paginaMovil, setPaginaMovil] = useState(1);
-  const [filasPorPaginaMovil, setFilasPorPaginaMovil] = useState(10);
+  const [filasPorPaginaMovil] = useState(10);
 
   const [modalCompra, setModalCompra] = useState(false);
   const [compraEditando, setCompraEditando] = useState<any | null>(null);
@@ -166,7 +165,8 @@ export default function ComprasClient({
       .order('created_at', { ascending: false });
     if (Array.isArray(compData)) setCompras(compData);
   };
-useEffect(() => {
+
+  useEffect(() => {
     const activarTabDesdeUrlOEvento = () => {
       if (typeof window === 'undefined') return;
       const params = new URLSearchParams(window.location.search);
@@ -176,10 +176,16 @@ useEffect(() => {
     };
     activarTabDesdeUrlOEvento();
     const onAbrirConsulta = () => setVista('compulsa');
+    const onCompraActualizada = () => recargarSoloComprasLivianas();
+
     window.addEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
-    return () => window.removeEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
+    window.addEventListener('obraclick_compra_actualizada', onCompraActualizada);
+    return () => {
+      window.removeEventListener('obraclick_abrir_consulta_rfq', onAbrirConsulta);
+      window.removeEventListener('obraclick_compra_actualizada', onCompraActualizada);
+    };
   }, []);
-  
+
   useEffect(() => {
     setMontado(true);
     recargarSoloComprasLivianas();
@@ -1655,6 +1661,10 @@ useEffect(() => {
             proveedores={listaProveedores}
             onNotificar={(msg) => {
               mostrarToast(msg);
+              router.refresh();
+            }}
+            onCompraActualizada={() => {
+              recargarSoloComprasLivianas();
               router.refresh();
             }}
           />
